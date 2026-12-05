@@ -7,6 +7,9 @@ import { buildDownloadName } from '@/lib/files/download-name-rule';
 import { reportDocKey } from '@/lib/data/rounds';
 import { observationRequiredMap } from '@/lib/workflow/observation-required';
 import { kstYmd } from '@/lib/utils/kst';
+import { convertedPdfMap } from '@/lib/converter/data';
+import { isHwpFile } from '@/lib/converter/schedule-rule';
+import { toPdfName } from '@/lib/files/report-bundle-shared';
 
 /**
  * 컨설팅 보고서·관찰의견서 묶음 다운로드 목록 (2026-09-30).
@@ -22,6 +25,8 @@ export type BundleScope = 'case' | 'mentor' | 'group';
 export interface BundleFile {
   path: string;
   url: string;
+  /** (2026-12-05) 한글 원본 — 브라우저가 PDF 로 바꿔 path(.pdf)에 넣는다. 실패하면 원본을 표시 이름으로 */
+  hwp?: 'hwp' | 'hwpx';
 }
 
 export interface BundleManifest {
@@ -81,8 +86,8 @@ export async function buildReportBundle(input: {
     fetchAllIn<{ id: string; case_id: string; round_no: number; mentor_id: string }>(caseIds, (chunk, from, to) =>
       admin.from('mentoring_logs').select('id, case_id, round_no, mentor_id').in('case_id', chunk).not('report_registered_at', 'is', null).range(from, to),
     ),
-    fetchAllIn<{ case_id: string; doc_key: string; doc_name: string; storage_path: string; uploaded_by: string | null }>(caseIds, (chunk, from, to) =>
-      admin.from('documents').select('case_id, doc_key, doc_name, storage_path, uploaded_by').in('case_id', chunk).or('doc_key.like.mentoring_report:%,doc_key.eq.observation_report').range(from, to),
+    fetchAllIn<{ id: string; case_id: string; doc_key: string; doc_name: string; storage_path: string; mime_type: string | null; uploaded_by: string | null }>(caseIds, (chunk, from, to) =>
+      admin.from('documents').select('id, case_id, doc_key, doc_name, storage_path, mime_type, uploaded_by').in('case_id', chunk).or('doc_key.like.mentoring_report:%,doc_key.eq.observation_report').range(from, to),
     ),
     fetchAllIn<{ case_id: string; mentor_id: string; is_active: boolean; assigned_at: string }>(caseIds, (chunk, from, to) =>
       admin.from('mentor_assignments').select('case_id, mentor_id, is_active, assigned_at').in('case_id', chunk).range(from, to),
@@ -92,6 +97,8 @@ export async function buildReportBundle(input: {
   const users = await fetchAllIn<{ id: string; name: string }>(mentorIds, (chunk, from, to) => admin.from('users').select('id, name').in('id', chunk).range(from, to));
   const mentorName = new Map(users.map((u) => [u.id, u.name]));
   const obsRequired = await observationRequiredMap(cases.map((c) => c.support_type_id));
+  // (2026-12-05) 한글 보고서·관찰의견서는 PDF 로 — 운영사 PC 변환본(P77)이 있으면 그 PDF, 없으면 브라우저가 변환
+  const converted = await convertedPdfMap(docs);
   const reportByLog = new Map(docs.filter((d) => d.doc_key.startsWith('mentoring_report:')).map((d) => [d.doc_key, d]));
   const obsByCase = new Map(docs.filter((d) => d.doc_key === 'observation_report').map((d) => [d.case_id, d]));
   const logsByCase = new Map<string, typeof logs>();
@@ -106,16 +113,20 @@ export async function buildReportBundle(input: {
   const menteeFolder = (c: CaseRow) => clean(nameCount.get(c.owner_name)! > 1 ? `${c.owner_name}_${c.id.slice(0, 4)}` : c.owner_name, '멘티');
 
   // 3) ZIP 안 경로
-  const wanted: { path: string; storagePath: string }[] = [];
+  const wanted: { path: string; storagePath: string; hwp?: 'hwp' | 'hwpx' }[] = [];
   const used = new Set<string>();
-  const push = (dir: string, fileName: string, storagePath: string) => {
+  const push = (dir: string, rawName: string, doc: { id: string; doc_name: string; storage_path: string; mime_type: string | null }) => {
+    const pdfPath = converted.get(doc.id);
+    const hwp = pdfPath ? null : isHwpFile(doc.doc_name || doc.storage_path, doc.mime_type) ?? isHwpFile(doc.storage_path);
+    const fileName = pdfPath || hwp ? toPdfName(rawName) : rawName;
+    const storagePath = pdfPath ?? doc.storage_path;
     let p = `${dir}/${safeFileName(fileName, 120)}`;
     for (let i = 2; used.has(p); i += 1) {
       const dot = p.lastIndexOf('.');
       p = dot > p.lastIndexOf('/') ? `${p.slice(0, dot)} (${i})${p.slice(dot)}` : `${p} (${i})`;
     }
     used.add(p);
-    wanted.push({ path: p, storagePath });
+    wanted.push({ path: p, storagePath, ...(hwp ? { hwp } : {}) });
   };
   const dirFor = (c: CaseRow, mentorId: string) => {
     const m = clean(mentorName.get(mentorId), '멘토');
@@ -134,29 +145,29 @@ export async function buildReportBundle(input: {
       const d = reportByLog.get(reportDocKey(l.id));
       if (!d) continue;
       // 파일명 규칙 = roundReportTitle (2026-11-10: 관찰의견서 라운드면 "…및 관찰 의견서(…)_N회차", 아니면 "책임멘토 멘토링 보고서(…)_N회차")
-      push(dirFor(c, l.mentor_id), buildDownloadName({ docKey: `mentoring_report:${l.id}`, sourceName: d.doc_name || d.storage_path, menteeName: c.owner_name, mentorName: mentorName.get(l.mentor_id) ?? null, roundNo: l.round_no, observationRequired: obsRequired.get(c.support_type_id) ?? true }), d.storage_path);
+      push(dirFor(c, l.mentor_id), buildDownloadName({ docKey: `mentoring_report:${l.id}`, sourceName: d.doc_name || d.storage_path, menteeName: c.owner_name, mentorName: mentorName.get(l.mentor_id) ?? null, roundNo: l.round_no, observationRequired: obsRequired.get(c.support_type_id) ?? true }), d);
       added += 1;
     }
     const obs = obsByCase.get(c.id);
     const obsMentor = obs?.uploaded_by && mentorName.has(obs.uploaded_by) ? obs.uploaded_by : lastMentor.get(c.id) ?? null;
     const obsWanted = obs && obsMentor && (input.scope !== 'mentor' || obsMentor === input.id) && (input.scope !== 'case' || !input.mentorId || obsMentor === input.mentorId);
     if (obs && obsMentor && obsWanted) {
-      push(dirFor(c, obsMentor), buildDownloadName({ docKey: 'observation_report', sourceName: obs.doc_name || obs.storage_path, menteeName: c.owner_name, mentorName: mentorName.get(obsMentor) ?? null }), obs.storage_path);
+      push(dirFor(c, obsMentor), buildDownloadName({ docKey: 'observation_report', sourceName: obs.doc_name || obs.storage_path, menteeName: c.owner_name, mentorName: mentorName.get(obsMentor) ?? null }), obs);
       added += 1;
     }
     if (added === 0) emptyCases += 1;
   }
   if (wanted.length === 0) return { ok: false, error: '아직 올라온 보고서·관찰의견서가 없습니다.' };
 
-  // 4) 서명 URL (10분) — 100개씩
+  // 4) 서명 URL (1시간 — 한글 변환까지 하면 라운드 전체는 수십 분이 걸릴 수 있다) — 100개씩
   const files: BundleFile[] = [];
   for (let i = 0; i < wanted.length; i += 100) {
     const chunk = wanted.slice(i, i + 100);
-    const { data, error } = await admin.storage.from('documents').createSignedUrls(chunk.map((w) => w.storagePath), 600);
+    const { data, error } = await admin.storage.from('documents').createSignedUrls(chunk.map((w) => w.storagePath), 3600);
     if (error) return { ok: false, error: `파일 주소를 만들지 못했습니다: ${error.message}` };
     chunk.forEach((w, idx) => {
       const url = data?.[idx]?.signedUrl;
-      if (url) files.push({ path: w.path, url });
+      if (url) files.push({ path: w.path, url, ...(w.hwp ? { hwp: w.hwp } : {}) });
     });
   }
 

@@ -78,3 +78,16 @@ export async function renderHwpPages(bytes: Uint8Array): Promise<RenderedPage[]>
     doc.free();
   }
 }
+
+/** 한글(HWP·HWPX) → PDF(쪽 그림). 가림 없이 원본 모양 그대로 — 관찰의견서 원본 묶음·보고서 묶음 ZIP 공용 */
+export async function hwpToPdf(bytes: Uint8Array): Promise<Uint8Array> {
+  const pages = await renderHwpPages(bytes);
+  if (pages.length === 0) throw new Error('빈 문서');
+  const { PDFDocument } = await import('pdf-lib');
+  const out = await PDFDocument.create();
+  for (const pg of pages) {
+    const img = pg.format === 'png' ? await out.embedPng(pg.bytes) : await out.embedJpg(pg.bytes);
+    out.addPage([pg.widthPt, pg.heightPt]).drawImage(img, { x: 0, y: 0, width: pg.widthPt, height: pg.heightPt });
+  }
+  return out.save();
+}

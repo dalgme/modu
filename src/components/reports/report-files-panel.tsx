@@ -164,6 +164,9 @@ export function ReportFilesPanel({ data, canSms = false, groupId = null, caseHre
       <Card>
         <CardHeader><CardTitle className="text-base">④ 라운드별 전체 ZIP</CardTitle></CardHeader>
         <CardContent className="overflow-x-auto">
+          <p className="mb-2 text-xs text-muted-foreground">
+            한글(HWP·HWPX)로 올라온 보고서·관찰의견서는 이 브라우저에서 PDF 로 바꿔 넣습니다(한글 파일이 많으면 몇 분 걸립니다 — 창을 닫지 마세요). 한컴 전용 글꼴이 바뀌어 줄바꿈·표 위치가 원본과 조금 다를 수 있고, 바꾸지 못한 파일(암호·배포용 등)은 원본을 넣고 ZIP 안 “PDF 변환 실패 목록.txt”로 알려 드립니다. 케이스·멘토 ZIP 도 같습니다.
+          </p>
           <table className="w-full min-w-[420px] text-sm">
             <thead className="text-left text-xs text-muted-foreground"><tr><th className="py-1.5">라운드(사업그룹)</th><th>멘티</th><th>파일</th><th className="text-right">받기</th></tr></thead>
             <tbody>

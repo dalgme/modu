@@ -10,7 +10,7 @@
  *  - 그래도 못 찾은 파일은 결과 창에서 사람이 상자를 그려 가린다(applyManualBoxes).
  * 결과 상태: full = 찾은 라벨 모두 가림 · partial = 일부만 · none = 못 가림(라벨·표를 찾지 못함).
  */
-import { ensureRhwp, renderHwpPages } from '@/lib/files/hwp-render';
+import { ensureRhwp } from '@/lib/files/hwp-render';
 import {
   DEFAULT_DETECT,
   REDACT_LABELS,
@@ -401,15 +401,5 @@ export async function redactHwp(bytes: Uint8Array): Promise<RedactOutcome> {
 
 /* ── 원본(가림 없음): 한글만 PDF 로 ───────────────────────────────────── */
 
-/** 한글(HWP·HWPX) → PDF(쪽 그림). 가림 없이 원본 모양 그대로 — 원본 묶음용 */
-export async function hwpToPdf(bytes: Uint8Array): Promise<Uint8Array> {
-  const pages = await renderHwpPages(bytes);
-  if (pages.length === 0) throw new Error('빈 문서');
-  const { PDFDocument } = await import('pdf-lib');
-  const out = await PDFDocument.create();
-  for (const pg of pages) {
-    const img = pg.format === 'png' ? await out.embedPng(pg.bytes) : await out.embedJpg(pg.bytes);
-    out.addPage([pg.widthPt, pg.heightPt]).drawImage(img, { x: 0, y: 0, width: pg.widthPt, height: pg.heightPt });
-  }
-  return out.save();
-}
+/** 한글(HWP·HWPX) → PDF(쪽 그림) — hwp-render.ts 로 옮김(보고서 묶음 ZIP 과 공용), 이 파일 사용처를 위해 다시 내보낸다 */
+export { hwpToPdf } from '@/lib/files/hwp-render';
