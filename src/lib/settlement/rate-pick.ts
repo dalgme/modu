@@ -26,3 +26,24 @@ export function pickRateRow<T extends RateRowLike>(rows: T[], supportTypeId: str
   const own = supportTypeId ? latest(usable.filter((r) => r.support_type_id === supportTypeId)) : null;
   return own ?? latest(usable.filter((r) => r.support_type_id === null));
 }
+
+/** 화면에 내려보내는 단가 행 (직렬화 가능한 값만) */
+export interface RateRowLite {
+  id: string;
+  mode: string;
+  unit_price: number;
+  daily_cap_amount: number;
+  effective_from: string;
+  support_type_id: string | null;
+  created_at: string | null;
+}
+
+/**
+ * 회차 날짜의 시간당 단가 (2026-12-07) — 등록 화면이 서버(resolveRate)와 같은 규칙으로 고르게 한다.
+ * 화면이 "오늘" 단가를 보여 주고 서버는 회차 날짜 단가를 저장해 금액이 달라 보이던 문제의 재발 방지.
+ */
+export function ratesOnDate(rows: RateRowLite[], supportTypeId: string | null, onDate: string): { online: number | null; offline: number | null } {
+  const on = pickRateRow(rows, supportTypeId, 'online', onDate);
+  const off = pickRateRow(rows, supportTypeId, 'offline', onDate);
+  return { online: on ? Number(on.unit_price) : null, offline: off ? Number(off.unit_price) : null };
+}

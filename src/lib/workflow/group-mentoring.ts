@@ -3,7 +3,8 @@ import 'server-only';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { OVERLAP_LOOKBACK_MS, roundSpanError } from '@/lib/workflow/round-time';
 import { HOURLY_ONLY_ERROR, isWholeHours, roundAmount } from '@/lib/settlement/round-amount';
-import { resolveRate, kstDate, type ConsultingMode } from '@/lib/settlement/rates';
+import { resolveRate, kstDate, listRateRows, type ConsultingMode } from '@/lib/settlement/rates';
+import type { RateRowLite } from '@/lib/settlement/rate-pick';
 import { actingNote } from '@/lib/auth/impersonation';
 import { logAudit } from '@/lib/workflow/audit';
 import { TRANSITIONS } from '@/lib/workflow/transitions';
@@ -106,6 +107,8 @@ export interface GroupMentoringRound {
   used: number;
   limitError: string | null;
   rates: { online: number | null; offline: number | null };
+  /** 단가 이력 — 화면이 고른 일자의 단가로 금액을 보여 준다 (2026-12-07) */
+  rateRows: RateRowLite[];
   cases: GroupCaseOption[];
   sessions: GroupSessionItem[];
 }
@@ -182,6 +185,7 @@ export async function loadMentorGroupMentoring(mentorId: string, programId: stri
       used: mySessions.length,
       limitError: groupSessionLimitError(mySessions.length, setting.maxPerMentor),
       rates: { online: on?.unitPrice ?? null, offline: off?.unitPrice ?? null },
+      rateRows: await listRateRows(programId, g.id),
       cases: options,
       sessions: items,
     });

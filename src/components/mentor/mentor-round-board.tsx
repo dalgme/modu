@@ -10,6 +10,7 @@ import { canMentorDeleteRound, firstEmptyRoundNo } from '@/lib/workflow/round-sl
 import { roundModeLabel, roundReportFileName } from '@/lib/workflow/round-report-name';
 import { roundTimeRangeLabel } from '@/lib/workflow/round-time';
 import { RoundForm, type LastRoundDefaults, type ParticipantOption } from '@/components/mentor/round-form';
+import type { RateRowLite } from '@/lib/settlement/rate-pick';
 import { RoundReportForm } from '@/components/mentor/round-report-form';
 import { PlannedRoundEditor } from '@/components/mentor/rounds-list';
 import { GroupBadge } from '@/components/mentor/group-badge';
@@ -45,6 +46,8 @@ export function MentorRoundBoard({
   editable,
   viewerMentorId,
   rates,
+  rateRows,
+  supportTypeId = null,
   participantOptions,
   lastRound,
   observationRequired = true,
@@ -56,6 +59,8 @@ export function MentorRoundBoard({
   editable: boolean;
   viewerMentorId: string;
   rates: { online: number | null; offline: number | null };
+  rateRows?: RateRowLite[];
+  supportTypeId?: string | null;
   participantOptions: ParticipantOption[];
   lastRound: LastRoundDefaults | null;
   /** 라운드가 관찰의견서를 내는지 — 저장 파일명 안내("…및 관찰 의견서(…)" / "책임멘토 멘토링 보고서(…)") */
@@ -94,6 +99,8 @@ export function MentorRoundBoard({
                     nextRoundNo={nextNo}
                     maxRounds={maxRounds}
                     rates={rates}
+                    rateRows={rateRows}
+                    supportTypeId={supportTypeId}
                     participantOptions={participantOptions}
                     lastRound={lastRound}
                     triggerLabel={`${no}차 예정 등록`}

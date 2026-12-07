@@ -2,7 +2,7 @@ import 'server-only';
 
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { Enums } from '@/types/database';
-import { pickRateRow } from '@/lib/settlement/rate-pick';
+import { pickRateRow, type RateRowLite } from '@/lib/settlement/rate-pick';
 
 export type ConsultingMode = Enums<'consulting_mode'>;
 
@@ -78,4 +78,25 @@ export async function resolveLimits(programId: string, supportTypeId: string | n
 export function kstDate(iso: string | Date): string {
   const d = typeof iso === 'string' ? new Date(iso) : iso;
   return new Date(d.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** 그 그룹 + 행사 기본 단가 행 전체 (적용일 이력 포함) — 등록 화면이 회차 날짜별로 고르도록 내려준다 */
+export async function listRateRows(programId: string, supportTypeId: string | null): Promise<RateRowLite[]> {
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from('consulting_rates')
+    .select('id, mode, unit_price, daily_cap_amount, effective_from, support_type_id, created_at')
+    .eq('program_id', programId);
+  if (error) console.error('[listRateRows]', error.message);
+  return (data ?? [])
+    .filter((r) => r.support_type_id === null || r.support_type_id === supportTypeId)
+    .map((r) => ({
+      id: r.id,
+      mode: r.mode,
+      unit_price: Number(r.unit_price),
+      daily_cap_amount: Number(r.daily_cap_amount),
+      effective_from: r.effective_from,
+      support_type_id: r.support_type_id,
+      created_at: r.created_at ?? null,
+    }));
 }

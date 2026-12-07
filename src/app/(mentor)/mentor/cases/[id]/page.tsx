@@ -15,7 +15,7 @@ import { RequiredDocsPanel } from '@/components/cases/required-docs-panel';
 import { checkClosureReadiness } from '@/lib/workflow/closure';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { MentorCaseNextStep } from '@/components/mentor/mentor-case-next-step';
-import { resolveRate, kstDate } from '@/lib/settlement/rates';
+import { resolveRate, kstDate, listRateRows } from '@/lib/settlement/rates';
 import { canTransition } from '@/lib/workflow/transitions';
 import { CaseDetailShell } from '@/components/cases/case-detail-shell';
 import { CaseDetailBackNav } from '@/components/cases/case-detail-back-nav';
@@ -63,7 +63,7 @@ export default async function Page({ params }: { params: { id: string } }) {
   }
 
   const today = kstDate(new Date());
-  const [history, predecessors, rounds, allowance, obsFile, requests, docs, online, offline, settlements, statements, estimates, slots, readiness, lastReview, siblings, obsHistory] = await Promise.all([
+  const [history, predecessors, rounds, allowance, obsFile, requests, docs, online, offline, rateRows, settlements, statements, estimates, slots, readiness, lastReview, siblings, obsHistory] = await Promise.all([
     getCaseStatusHistory(item.id),
     // 이전 단계 케이스는 다른 배정이라 RLS 로 못 읽는다 — 요약(그룹·멘토·회차)만 service_role 로 읽어 링크 없이 표시 (P30). 접근 근거 = 이 케이스의 담당 멘토(위 notFound 가드)
     listPredecessorCases(item.id, { admin: true }),
@@ -74,6 +74,7 @@ export default async function Page({ params }: { params: { id: string } }) {
     listCaseDocuments(item.id, 'mentor'),
     resolveRate(item.program_id, item.support_type_id, 'online', today),
     resolveRate(item.program_id, item.support_type_id, 'offline', today),
+    listRateRows(item.program_id, item.support_type_id),
     listCaseSettlements(item.id),
     listStatementFiles(item.id),
     estimateSettlements(item.id, profile.id),
@@ -260,6 +261,8 @@ export default async function Page({ params }: { params: { id: string } }) {
               editable={roundsEditable}
               viewerMentorId={profile.id}
               rates={{ online: online?.unitPrice ?? null, offline: offline?.unitPrice ?? null }}
+              rateRows={rateRows}
+              supportTypeId={item.support_type_id}
               participantOptions={participantOptions}
               lastRound={lastRound}
               observationRequired={obsRequired}

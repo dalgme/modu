@@ -7,6 +7,7 @@ import { CalendarDays, Clock, MapPin, Monitor, Plus, Users } from 'lucide-react'
 import { submitRoundAction } from '@/lib/workflow/mentor-actions';
 import type { RoundParticipant } from '@/lib/workflow/rounds';
 import { amountForMinutes, HOURLY_ONLY_NOTICE } from '@/lib/settlement/round-amount';
+import { ratesOnDate, type RateRowLite } from '@/lib/settlement/rate-pick';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -121,7 +122,7 @@ export function PastScheduleNotice() {
  * 일자·시간(1시간 단위)·방법·참가자는 전부 클릭 선택, 장소만 직접 입력.
  * 사전(계획)·사후(실행) 등록 모두 가능하고, 보고서(실서류)는 2단계에서 등록한다.
  */
-export function RoundForm({ caseId, nextRoundNo, maxRounds, rates, participantOptions, lastRound = null, triggerLabel, disabled = false, disabledHint }: {
+export function RoundForm({ caseId, nextRoundNo, maxRounds, rates: todayRates, rateRows, supportTypeId = null, participantOptions, lastRound = null, triggerLabel, disabled = false, disabledHint }: {
   caseId: string;
   /** 버튼 문구 (기본: "N차 예정 등록") — 회차 행마다 버튼을 두고 레이어 팝업으로 연다 (2026-09-29) */
   triggerLabel?: string;
@@ -131,6 +132,9 @@ export function RoundForm({ caseId, nextRoundNo, maxRounds, rates, participantOp
   nextRoundNo: number;
   maxRounds: number;
   rates: { online: number | null; offline: number | null };
+  /** 단가 이력 행 — 있으면 고른 일자의 단가로 보여 준다(서버 저장과 같은 규칙). 없으면 rates(오늘 단가) */
+  rateRows?: RateRowLite[];
+  supportTypeId?: string | null;
   /** 멘티(대표) + 팀원 선택지 — 첫 항목이 멘티 본인 */
   participantOptions: ParticipantOption[];
   /** 직전 회차 — 방법·장소·시간 기본값 (P31). 없으면 오프라인 14:00~15:00 */
@@ -157,6 +161,8 @@ export function RoundForm({ caseId, nextRoundNo, maxRounds, rates, participantOp
   const endDate = useMemo(() => new Date(span?.endIso ?? NaN), [span]);
   const minutes = span ? (span.overnight && span.minutes > OVERNIGHT_MAX_MINUTES ? -1 : span.minutes) : 0;
   const isPlan = startDate.getTime() > Date.now();
+  // 회차 단가 = 시작한 날(KST) 기준 — 서버 resolveRate 와 같은 규칙 (2026-12-07)
+  const rates = useMemo(() => (rateRows && date ? ratesOnDate(rateRows, supportTypeId, date) : todayRates), [rateRows, supportTypeId, date, todayRates]);
   const chosen = participantOptions.filter((p) => selected.has(p.key));
 
   const toggle = (key: string) => {

@@ -8,6 +8,7 @@ import { CalendarDays, Clock, Monitor, Plus, Users } from 'lucide-react';
 import type { GroupMentoringRound, GroupSessionItem } from '@/lib/workflow/group-mentoring';
 import { createGroupSessionAction, deleteGroupSessionAction, updateGroupSessionAction } from '@/lib/workflow/group-mentoring-actions';
 import { GROUP_MIN_MENTEES } from '@/lib/workflow/group-mentoring-rule';
+import { ratesOnDate } from '@/lib/settlement/rate-pick';
 import { amountForMinutes } from '@/lib/settlement/round-amount';
 import { HourlyOnlyNotice, PastScheduleNotice, TimeSelect, endAfterStartChange, plusMinutes } from '@/components/mentor/round-form';
 import { OVERNIGHT_MAX_MINUTES, floorToHour, roundSpan, roundTimeRangeLabel } from '@/lib/workflow/round-time';
@@ -147,7 +148,8 @@ function CreateDialog({ round, blocked }: { round: GroupMentoringRound; blocked:
   const [pending, start] = useTransition();
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const sc = useSchedule();
-  const fee = round.rates[sc.mode] != null && sc.minutes > 0 ? amountForMinutes(round.rates[sc.mode]!, sc.minutes) : null;
+  const rates = ratesOnDate(round.rateRows, round.groupId, sc.date);
+  const fee = rates[sc.mode] != null && sc.minutes > 0 ? amountForMinutes(rates[sc.mode]!, sc.minutes) : null;
   const isPlan = sc.startDate.getTime() > Date.now();
 
   const toggle = (id: string) => setPicked((prev) => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -196,7 +198,7 @@ function CreateDialog({ round, blocked }: { round: GroupMentoringRound; blocked:
                 })}
               </div>
             </div>
-            <ScheduleFields {...sc} rates={round.rates} />
+            <ScheduleFields {...sc} rates={ratesOnDate(round.rateRows, round.groupId, sc.date)} />
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 rounded-lg bg-muted/50 px-3 py-2.5 text-sm">
               <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-4 w-4 text-primary" /> <b>{sc.date}</b></span>
               <span className="inline-flex items-center gap-1.5 tabular-nums"><Clock className="h-4 w-4 text-primary" /> {sc.startTime} ~ {sc.endTime}</span>
@@ -311,7 +313,7 @@ function EditForm({ session, round, onDone }: { session: GroupSessionItem; round
   return (
     <div className="flex flex-col gap-4">
       <HourlyOnlyNotice />
-      <ScheduleFields {...sc} rates={round.rates} />
+      <ScheduleFields {...sc} rates={ratesOnDate(round.rateRows, round.groupId, sc.date)} />
       <div className="flex justify-end gap-2">
         <Button variant="outline" onClick={onDone} disabled={pending}>취소</Button>
         <Button onClick={submit} disabled={pending}>{pending ? '저장 중…' : '저장'}</Button>
