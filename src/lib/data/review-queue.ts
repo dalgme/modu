@@ -5,6 +5,7 @@ import { caseObservationRequired, closureRoundBase } from '@/lib/workflow/observ
 import { createAdminClient } from '@/lib/supabase/admin';
 import { fetchAllIn } from '@/lib/supabase/paginate';
 import { estimateSettlementsBatch } from '@/lib/settlement/settle';
+import { extensionForceEndPlan, groupExtensionOf } from '@/lib/workflow/extension-rule';
 
 /**
  * (P31) 운영사 검수 대기열 — closure_requested(검수 대기) / revision_requested(보완 요청 중) 케이스를
@@ -40,6 +41,11 @@ export interface ReviewQueueItem {
   settledCount: number;
   /** 보완 요청 사유 (revision_requested 일 때 최근 reviews.comment) */
   revisionComment: string | null;
+  /**
+   * (2026-12-07) 라운드 연장(예: 1기 3라운드) 선정 케이스 — [강제종료] 버튼용.
+   * forceEndBlock = 막히는 이유(null 이면 가능), back = 강제종료 뒤 돌아갈 단계(null = 단계 유지), dropRounds = 함께 지울 예정 회차 수.
+   */
+  extension: { label: string; forceEndBlock: string | null; back: string | null; dropRounds: number } | null;
 }
 
 export interface ReviewQueue {
@@ -53,7 +59,7 @@ export async function listReviewQueue(programId: string, groupId: string | null)
   const admin = createAdminClient();
   let q = admin
     .from('cases')
-    .select('id, owner_name, business_name, status, updated_at, support_type_id, early_closure_at, mentoring_outcome, support_types(name, required_rounds)')
+    .select('id, owner_name, business_name, status, updated_at, support_type_id, early_closure_at, mentoring_outcome, extension_selected_at, extension_ended_at, extension_prev_status, support_types(name, required_rounds, extension_label, extension_extra_hours, extension_total_hours)')
     .eq('program_id', programId)
     .in('status', ['closure_requested', 'revision_requested', 'in_progress']);
   if (groupId) q = q.eq('support_type_id', groupId);
@@ -64,7 +70,7 @@ export async function listReviewQueue(programId: string, groupId: string | null)
 
   // (2026-12-07) 케이스가 수백 건이라 in() 은 200개씩 나눠 읽는다(fetchAllIn) — 한 번에 넣으면 주소가 너무 길어 조용히 실패할 수 있다
   const [logs, history, obsFiles, responses, assigns, extra, reviews] = await Promise.all([
-    fetchAllIn<{ case_id: string; report_registered_at: string | null; settlement_id: string | null }>(caseIds, (chunk, from, to) => admin.from('mentoring_logs').select('case_id, report_registered_at, settlement_id').in('case_id', chunk).range(from, to)),
+    fetchAllIn<{ id: string; case_id: string; report_registered_at: string | null; settlement_id: string | null }>(caseIds, (chunk, from, to) => admin.from('mentoring_logs').select('id, case_id, report_registered_at, settlement_id').in('case_id', chunk).range(from, to)),
     fetchAllIn<{ case_id: string; to_status: string; created_at: string }>(caseIds, (chunk, from, to) => admin.from('case_status_history').select('case_id, to_status, created_at').in('case_id', chunk).in('to_status', ['closure_requested', 'revision_requested']).order('created_at', { ascending: false }).range(from, to)),
     fetchAllIn<{ case_id: string }>(caseIds, (chunk, from, to) => admin.from('documents').select('case_id').in('case_id', chunk).eq('doc_key', 'observation_report').range(from, to)),
     fetchAllIn<{ case_id: string }>(caseIds, (chunk, from, to) => admin.from('survey_responses').select('case_id').in('case_id', chunk).range(from, to)),
@@ -88,11 +94,15 @@ export async function listReviewQueue(programId: string, groupId: string | null)
   const revisionComment = new Map<string, string>();
   for (const r of reviews ?? []) if (!revisionComment.has(r.case_id) && r.comment) revisionComment.set(r.case_id, r.comment);
   // 이미 확정된 정산(취소 아님) — 멘토 변경·부분 정산으로 진행 회차가 먼저 정산된 케이스
-  const settledRows = await fetchAllIn<{ case_id: string; net: number }>(caseIds, (chunk, from, to) =>
-    admin.from('settlements').select('case_id, net').in('case_id', chunk).neq('status', 'canceled').range(from, to),
+  const settledRows = await fetchAllIn<{ case_id: string; net: number; status: string }>(caseIds, (chunk, from, to) =>
+    admin.from('settlements').select('case_id, net, status').in('case_id', chunk).neq('status', 'canceled').range(from, to),
   );
   const settledByCase = new Map<string, number[]>();
-  for (const r of settledRows) settledByCase.set(r.case_id, [...(settledByCase.get(r.case_id) ?? []), Number(r.net)]);
+  const settleStatusByCase = new Map<string, string[]>();
+  for (const r of settledRows) {
+    settledByCase.set(r.case_id, [...(settledByCase.get(r.case_id) ?? []), Number(r.net)]);
+    settleStatusByCase.set(r.case_id, [...(settleStatusByCase.get(r.case_id) ?? []), r.status]);
+  }
   const logsByCase = new Map<string, typeof logs>();
   for (const l of logs) logsByCase.set(l.case_id, [...(logsByCase.get(l.case_id) ?? []), l]);
 
@@ -147,8 +157,32 @@ export async function listReviewQueue(programId: string, groupId: string | null)
       settledNet: (settledByCase.get(c.id) ?? []).reduce((s, x) => s + x, 0),
       settledCount: (settledByCase.get(c.id) ?? []).length,
       revisionComment: status === 'revision_requested' ? (revisionComment.get(c.id) ?? null) : null,
+      extension: extensionInfo(c, rounds, extraOf.get(c.id) ?? 0, settleStatusByCase.get(c.id) ?? []),
     });
   }
   items.sort((a, b) => a.enteredAt.localeCompare(b.enteredAt));
   return { pending: items.filter((i) => i.status === 'closure_requested' || i.status === 'ready'), revision: items.filter((i) => i.status === 'revision_requested') };
+}
+
+/** (2026-12-07) 라운드 연장 선정(아직 진행 중)인 케이스의 강제종료 계획 — 서버 액션과 같은 함수 */
+function extensionInfo(
+  c: { status: string; extension_selected_at?: string | null; extension_ended_at?: string | null; extension_prev_status?: string | null; support_types: unknown },
+  rounds: { id: string; report_registered_at: string | null; settlement_id: string | null }[],
+  approvedExtra: number,
+  settlementStatuses: string[],
+): ReviewQueueItem['extension'] {
+  const st = c.support_types as { required_rounds?: number; extension_label?: string | null; extension_extra_hours?: number | null; extension_total_hours?: number | null } | null;
+  const group = groupExtensionOf(st);
+  if (!group.label || !c.extension_selected_at || c.extension_ended_at) return null;
+  const plan = extensionForceEndPlan({
+    label: group.label,
+    selected: true,
+    ended: false,
+    status: c.status,
+    prevStatus: c.extension_prev_status,
+    logs: rounds.map((r) => ({ id: r.id, reported: !!r.report_registered_at, settled: !!r.settlement_id })),
+    baseRounds: Number(st?.required_rounds ?? 0) + approvedExtra,
+    settlementStatuses,
+  });
+  return { label: group.label, forceEndBlock: plan.block, back: plan.back, dropRounds: plan.dropLogIds.length };
 }

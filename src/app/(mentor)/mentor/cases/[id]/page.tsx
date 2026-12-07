@@ -245,6 +245,11 @@ export default async function Page({ params }: { params: { id: string } }) {
                 {ext.capMinutes !== null && ` · 남은 ${hoursText(Math.max(0, ext.capMinutes - usedMinutes))}`}
               </p>
             )}
+            {ext.ended && (
+              <p className="rounded-md bg-white/20 px-2 py-1 text-sm font-semibold text-white">
+                {ext.label} 강제종료 — 추가 시간을 쓰지 않고 끝났습니다. 2라운드까지의 회차·정산은 그대로입니다.
+              </p>
+            )}
             <p className="text-xs text-white/90">
               {finished
                 ? '절차가 끝난 멘티입니다 — 회차 일정·보고서는 열람과 [미리보기]·[다운로드]만 할 수 있습니다.'

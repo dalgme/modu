@@ -50,6 +50,7 @@ import type { MentoringCaseItem, MentoringOutcome } from '@/lib/workflow/mentori
 import { MentoringOutcomeBadge, MentoringOutcomeControl } from '@/components/nextlab/mentoring-outcome-control';
 import { TestAccountDeleteButton } from '@/components/nextlab/test-account-delete';
 import { MenteeRoundControls } from '@/components/nextlab/mentee-round-controls';
+import { extensionBadgeText } from '@/lib/workflow/extension-rule';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Table,
@@ -796,6 +797,8 @@ export interface MenteeProgressItem {
   surveyEnabled?: boolean;
   /** (2026-11-25) 라운드 연장 선정(예: '1기 3라운드') — 선정된 케이스만 */
   extensionLabel?: string | null;
+  /** (2026-12-07) 라운드 연장 강제종료 — 선정 이력은 남기고 '강제종료'로 표시 */
+  extensionEnded?: boolean;
 }
 
 /** [만족도 생성] / 진행중 / 완료 표시 (P20) */
@@ -1097,8 +1100,11 @@ export function MembersManager({
                                 <RoundDots done={p.roundsDone} required={p.requiredRounds} />
                                 <MentoringOutcomeBadge outcome={p.outcome} progressedRounds={p.progressedRounds ?? 0} />
                                 {p.extensionLabel && (
-                                  <span className="rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800 dark:bg-violet-950 dark:text-violet-200" title="라운드 연장 선정 — 같은 케이스에서 멘토링 시간 추가">
-                                    {p.extensionLabel} 선정
+                                  <span
+                                    className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-semibold', p.extensionEnded ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200' : 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200')}
+                                    title={p.extensionEnded ? '라운드 연장 강제종료 — 추가 시간 미사용, 2라운드 이력은 그대로' : '라운드 연장 선정 — 같은 케이스에서 멘토링 시간 추가'}
+                                  >
+                                    {extensionBadgeText(p.extensionLabel, !!p.extensionEnded)}
                                   </span>
                                 )}
                                 {p.mentorName && (

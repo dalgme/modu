@@ -14,6 +14,7 @@ import { MentorName } from '@/components/common/mentor-name';
 import { ViewAsStartButton } from '@/components/nextlab/view-as-start-button';
 import { listReopenedPartials, type ReopenedPartialRow } from '@/lib/data/reopened-partials';
 import { ResettlePartialButton } from '@/components/settlement/cancel-settlement-button';
+import { ExtensionForceEndButton } from '@/components/settlement/extension-force-end-button';
 import { CASE_STATUS_META } from '@/types/case-status';
 import type { CaseStatus } from '@/types/case-status';
 
@@ -41,6 +42,7 @@ export default async function Page({ searchParams }: { searchParams: { tab?: str
   const canResettle = hasCapability(ctx, 'settlement');
   const mentorInput = actionableMentorInput(mentorInputAll);
   const canReview = hasCapability(ctx, 'review');
+  const canManage = hasCapability(ctx, 'case.manage');
   const canViewAs = hasCapability(ctx, 'members.view_as');
   // (2026-11-23) 멘티·멘토 이름 검색 — 공백 무시·대소문자 무시, 멘티 이름·닉네임(소속)·멘토 이름 중 하나라도 포함
   const q = (searchParams.q ?? '').trim().slice(0, 40);
@@ -137,7 +139,7 @@ export default async function Page({ searchParams }: { searchParams: { tab?: str
             </thead>
             <tbody>
               {rows.map((r) => (
-                <Row key={r.caseId} r={r} canReview={canReview} />
+                <Row key={r.caseId} r={r} canReview={canReview} canManage={canManage} />
               ))}
             </tbody>
           </table>
@@ -157,7 +159,7 @@ function Chip({ ok, label, warn = false }: { ok: boolean; label: string; warn?: 
   return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${cls}`}>{label}</span>;
 }
 
-function Row({ r, canReview }: { r: ReviewQueueItem; canReview: boolean }) {
+function Row({ r, canReview, canManage }: { r: ReviewQueueItem; canReview: boolean; canManage: boolean }) {
   const roundsOk = r.reportedRounds >= r.requiredRounds && r.requiredRounds > 0;
   const overdue = r.waitingDays >= 3;
   return (
@@ -179,16 +181,25 @@ function Row({ r, canReview }: { r: ReviewQueueItem; canReview: boolean }) {
           {r.observationRequired ? <Chip ok={r.hasObservation} warn={!r.hasObservation} label={r.hasObservation ? '관찰의견서 있음' : '관찰의견서 없음'} /> : <Chip ok warn={false} label="관찰의견서 불필요 그룹" />}
           <Chip ok={r.surveyAnswered} label={r.surveyAnswered ? '만족도 응답' : '만족도 미응답'} />
           {r.status === 'ready' && <Chip ok warn={false} label="서류 완비 · 종결 요청 전" />}
+          {r.extension && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800 dark:bg-violet-950/40 dark:text-violet-200">★ {r.extension.label} 선정</span>}
         </div>
+        {r.extension && r.extension.back && r.expectedNet === 0 && (
+          <p className="mt-1 text-[11px] text-violet-800 dark:text-violet-200">{r.extension.label} 추가 회차가 없어 검수할 금액이 없습니다 — 추가 시간을 쓰지 않으면 [{r.extension.label} 강제종료]로 끝내세요.</p>
+        )}
       </td>
       <td className="hidden px-3 py-2 text-right font-semibold tabular-nums md:table-cell">
         {formatKRW(r.expectedNet)}
         {r.settledCount > 0 && <span className="block text-[11px] font-normal text-sky-700 dark:text-sky-300">이미 정산 {formatKRW(r.settledNet)}{r.settledCount > 1 ? ` (${r.settledCount}건)` : ''}</span>}
       </td>
       <td className="px-3 py-2 text-right">
-        <Link href={`/nextlab/cases/${r.caseId}#review`} className="inline-flex h-8 items-center rounded-md border bg-background px-2.5 text-xs font-semibold hover:bg-accent">
-          {canReview ? (r.status === 'revision_requested' ? '상세 보기' : '검수하기') : '상세 보기'}
-        </Link>
+        <div className="flex flex-col items-end gap-1">
+          <Link href={`/nextlab/cases/${r.caseId}#review`} className="inline-flex h-8 items-center rounded-md border bg-background px-2.5 text-xs font-semibold hover:bg-accent">
+            {canReview ? (r.status === 'revision_requested' ? '상세 보기' : '검수하기') : '상세 보기'}
+          </Link>
+          {r.extension && canManage && (
+            <ExtensionForceEndButton caseId={r.caseId} menteeName={r.ownerName} label={r.extension.label} block={r.extension.forceEndBlock} back={r.extension.back} dropRounds={r.extension.dropRounds} />
+          )}
+        </div>
       </td>
     </tr>
   );

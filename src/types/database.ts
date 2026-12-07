@@ -299,6 +299,9 @@ export type Database = {
           extension_selected_at: string | null;
           extension_selected_by: string | null;
           extension_prev_status: string | null;
+          extension_ended_at: string | null;
+          extension_ended_by: string | null;
+          extension_end_note: string | null;
           email: string | null;
           employee_count: number | null;
           id: string;
@@ -333,6 +336,9 @@ export type Database = {
           extension_selected_at?: string | null;
           extension_selected_by?: string | null;
           extension_prev_status?: string | null;
+          extension_ended_at?: string | null;
+          extension_ended_by?: string | null;
+          extension_end_note?: string | null;
           email?: string | null;
           employee_count?: number | null;
           id?: string;
@@ -367,6 +373,9 @@ export type Database = {
           extension_selected_at?: string | null;
           extension_selected_by?: string | null;
           extension_prev_status?: string | null;
+          extension_ended_at?: string | null;
+          extension_ended_by?: string | null;
+          extension_end_note?: string | null;
           email?: string | null;
           employee_count?: number | null;
           id?: string;

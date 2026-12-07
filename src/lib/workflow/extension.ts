@@ -12,7 +12,8 @@ export async function loadCaseExtension(caseId: string): Promise<CaseExtension> 
   const { data: c } = await admin.from('cases').select('*').eq('id', caseId).maybeSingle();
   if (!c) return caseExtensionOf(groupExtensionOf(null), null);
   const { data: g } = await admin.from('support_types').select('*').eq('id', (c as { support_type_id: string }).support_type_id).maybeSingle();
-  return caseExtensionOf(groupExtensionOf(g as never), (c as { extension_selected_at?: string | null }).extension_selected_at);
+  const cc = c as { extension_selected_at?: string | null; extension_ended_at?: string | null };
+  return caseExtensionOf(groupExtensionOf(g as never), cc.extension_selected_at, cc.extension_ended_at);
 }
 
 /** 여러 케이스의 연장 상태 */
@@ -20,7 +21,7 @@ export async function loadCaseExtensions(caseIds: string[]): Promise<Map<string,
   const out = new Map<string, CaseExtension>();
   if (caseIds.length === 0) return out;
   const admin = createAdminClient();
-  const rows: { id: string; support_type_id: string; extension_selected_at?: string | null }[] = [];
+  const rows: { id: string; support_type_id: string; extension_selected_at?: string | null; extension_ended_at?: string | null }[] = [];
   for (let i = 0; i < caseIds.length; i += 200) {
     const { data } = await admin.from('cases').select('*').in('id', caseIds.slice(i, i + 200));
     rows.push(...((data ?? []) as never[]));
@@ -28,7 +29,7 @@ export async function loadCaseExtensions(caseIds: string[]): Promise<Map<string,
   const groupIds = Array.from(new Set(rows.map((r) => r.support_type_id)));
   const { data: groups } = groupIds.length ? await admin.from('support_types').select('*').in('id', groupIds) : { data: [] };
   const byGroup = new Map(((groups ?? []) as { id: string }[]).map((g) => [g.id, groupExtensionOf(g as never)]));
-  for (const r of rows) out.set(r.id, caseExtensionOf(byGroup.get(r.support_type_id) ?? groupExtensionOf(null), r.extension_selected_at));
+  for (const r of rows) out.set(r.id, caseExtensionOf(byGroup.get(r.support_type_id) ?? groupExtensionOf(null), r.extension_selected_at, r.extension_ended_at));
   return out;
 }
 

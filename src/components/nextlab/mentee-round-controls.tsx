@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Lock, Sparkles } from 'lucide-react';
 
 import { addMenteeRoundAction, getMenteeRoundsAction, removeMenteeRoundAction, type MenteeExtensionItem, type MenteeRoundItem } from '@/lib/workflow/mentee-round-actions';
-import { setCaseExtensionAction } from '@/lib/workflow/extension-actions';
+import { forceEndExtensionAction, setCaseExtensionAction } from '@/lib/workflow/extension-actions';
 import { hoursText } from '@/lib/workflow/extension-rule';
 import { useConfirm } from '@/components/common/confirm-dialog';
 import { useToast } from '@/hooks/use-toast';
@@ -113,6 +113,31 @@ export function MenteeRoundControls({ userId, name }: { userId: string; name: st
     });
   };
 
+  /** (2026-12-07) 추가 시간을 쓰지 않는 선정자 — 검수·정산 없이 연장만 끝낸다(서버 extensionForceEndPlan 이 판정) */
+  const forceEnd = async (x: MenteeExtensionItem) => {
+    const ok = await confirm({
+      title: `${name} · ${x.label} 강제종료`,
+      description: `추가 시간을 쓰지 않고 ${x.label}만 끝냅니다. 2라운드까지의 멘토링·정산 이력은 그대로 남고 "${x.label} 강제종료" 기록이 더해집니다.`,
+      impact: [
+        '검수·정산 없이 종료 — 새 정산·품의를 만들지 않습니다',
+        '2라운드가 끝났던 케이스는 2라운드 정산 상태(품의·지급 대기·종결)로 돌아가고, 보고서 없는 예정 회차는 지웁니다',
+        '2라운드 진행 중인 케이스는 단계를 그대로 두고 추가 시간만 닫습니다',
+        '되돌릴 수 없습니다',
+      ],
+      confirmLabel: `${x.label} 강제종료`,
+      severity: 'danger',
+    });
+    if (!ok) return;
+    start(async () => {
+      const res = await forceEndExtensionAction(x.caseId, '');
+      toast(res.ok ? { title: res.message } : { title: res.error, variant: 'destructive' });
+      if (res.ok) {
+        await load();
+        router.refresh();
+      }
+    });
+  };
+
   return (
     <div className="flex flex-col gap-1.5 rounded-lg border bg-background p-3 text-xs">
       {dialog}
@@ -152,21 +177,33 @@ export function MenteeRoundControls({ userId, name }: { userId: string; name: st
               title={x.block ?? (x.selected ? `${x.label} 선정됨 — 누르면 선정 해제` : `${x.groupName} 멘티를 ${x.label}로 선정 (멘토링 ${x.extraHours}시간 추가)`)}
               className={cn(
                 'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold disabled:opacity-60',
-                x.selected ? 'border-violet-500 bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200' : 'border-dashed border-violet-400 text-violet-700',
+                x.ended ? 'border-slate-400 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200' : x.selected ? 'border-violet-500 bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-200' : 'border-dashed border-violet-400 text-violet-700',
                 x.block && 'cursor-not-allowed',
               )}
             >
               {x.block ? <Lock className="h-3 w-3" /> : <Sparkles className="h-3 w-3" />}
               {x.label}
               <span className="font-normal">
-                {x.selected ? `· 선정 · ${hoursText(x.usedMinutes)}/${x.totalHours ?? '-'}시간` : `· ${x.groupName} 연장 +${x.extraHours}시간`}
+                {x.ended ? `· 강제종료 · ${hoursText(x.usedMinutes)} 진행` : x.selected ? `· 선정 · ${hoursText(x.usedMinutes)}/${x.totalHours ?? '-'}시간` : `· ${x.groupName} 연장 +${x.extraHours}시간`}
               </span>
+            </button>
+          ))}
+          {extensions.filter((x) => x.selected && !x.ended).map((x) => (
+            <button
+              key={`end-${x.caseId}`}
+              type="button"
+              disabled={pending}
+              onClick={() => void forceEnd(x)}
+              className="inline-flex items-center rounded-full border border-slate-400 px-2 py-0.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60 dark:text-slate-200"
+              title="추가 시간을 쓰지 않는 선정자 — 검수·정산 없이 연장만 종료"
+            >
+              {x.label} 강제종료
             </button>
           ))}
         </div>
       )}
       <span className="text-[10px] text-muted-foreground">
-        보라 칩 = 라운드 연장 선정(예: 1기 3라운드 — 별도 라운드 없이 같은 케이스에서 멘토링 시간 추가). 파란 칩 = 등록된 라운드. 누르면 추가하거나 뺄 수 있습니다. 회차·서류·정산이 있는 라운드(자물쇠)는 뺄 수 없습니다. 연장 선정 후 멘토를 바꿔도 이전 멘토의 정산은 그대로 유지됩니다.
+        보라 칩 = 라운드 연장 선정(예: 1기 3라운드 — 별도 라운드 없이 같은 케이스에서 멘토링 시간 추가). 파란 칩 = 등록된 라운드. 누르면 추가하거나 뺄 수 있습니다. 회차·서류·정산이 있는 라운드(자물쇠)는 뺄 수 없습니다. 연장 선정 후 멘토를 바꿔도 이전 멘토의 정산은 그대로 유지됩니다. 추가 시간을 쓰지 않는 선정자는 [강제종료](여기 또는 [검수] 화면)로 끝냅니다 — 회색 칩으로 이력이 남습니다.
       </span>
     </div>
   );

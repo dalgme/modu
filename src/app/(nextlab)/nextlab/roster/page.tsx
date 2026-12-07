@@ -155,7 +155,8 @@ export default async function Page({ searchParams }: { searchParams: { tab?: str
         outcome: normalizeMentoringOutcome(c.mentoring_outcome),
         progressedRounds: c.roundsProgressed,
         surveyEnabled: c.surveyEnabled,
-        extensionLabel: extByCase.get(c.id)?.active ? extByCase.get(c.id)!.label : null,
+        extensionLabel: extByCase.get(c.id)?.selected ? extByCase.get(c.id)!.label : null,
+        extensionEnded: !!extByCase.get(c.id)?.ended,
       });
     }
     const outcomeCases = mentoringCasesByMentee(cases);

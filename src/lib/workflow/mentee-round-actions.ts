@@ -45,6 +45,8 @@ export interface MenteeExtensionItem {
   usedMinutes: number;
   /** 누르면 막히는 사유(선정: 중도 종료 / 해제: 추가 회차 사용) */
   block: string | null;
+  /** (2026-12-07) 강제종료됨 — 선정 이력은 남고 칩은 잠긴다 */
+  ended: boolean;
 }
 
 type Loaded = { ok: true; rounds: MenteeRoundItem[]; extensions: MenteeExtensionItem[]; name: string } | { ok: false; error: string };
@@ -142,7 +144,7 @@ export async function getMenteeRoundsAction(userId: string): Promise<Loaded> {
   for (const g of (groups ?? []) as (Record<string, unknown> & { id: string; name: string; required_rounds?: number })[]) {
     const cfg = groupExtensionOf(g as never);
     if (!cfg.label) continue;
-    const open = (cases ?? []).find((c) => c.support_type_id === g.id && c.status !== 'withdrawn') as (Record<string, unknown> & { id: string; status: string; extension_selected_at?: string | null }) | undefined;
+    const open = (cases ?? []).find((c) => c.support_type_id === g.id && c.status !== 'withdrawn') as (Record<string, unknown> & { id: string; status: string; extension_selected_at?: string | null; extension_ended_at?: string | null }) | undefined;
     if (!open) continue;
     const [{ data: logs }, { data: ext }] = await Promise.all([
       admin.from('mentoring_logs').select('started_at, ended_at').eq('case_id', open.id),
@@ -150,13 +152,16 @@ export async function getMenteeRoundsAction(userId: string): Promise<Loaded> {
     ]);
     const usedMinutes = (logs ?? []).reduce((sum, l) => sum + minutesOf(l.started_at, l.ended_at), 0);
     const selected = !!open.extension_selected_at;
+    const ended = selected && !!open.extension_ended_at;
     const baseRounds = Number(g.required_rounds ?? 0) + (ext ?? []).reduce((sum, r) => sum + Number(r.extra_rounds ?? 0), 0);
-    const block = selected
+    const block = ended
+      ? `${cfg.label} 강제종료된 멘티입니다(추가 시간 미사용 · 이력 보존). 선정을 바꿀 수 없습니다.`
+      : selected
       ? extensionUsed({ roundCount: (logs ?? []).length, baseRounds, totalMinutes: usedMinutes, group: cfg })
         ? `${cfg.label} 추가 회차가 이미 등록돼 있어 해제할 수 없습니다(추가 회차를 삭제한 뒤 해제).`
         : null
       : extensionSelectBlock(open.status);
-    extensions.push({ caseId: open.id, groupName: g.name, label: cfg.label, selected, extraHours: cfg.extraHours, totalHours: cfg.totalHours, usedMinutes, block });
+    extensions.push({ caseId: open.id, groupName: g.name, label: cfg.label, selected, extraHours: cfg.extraHours, totalHours: cfg.totalHours, usedMinutes, block, ended });
   }
   return { ok: true, rounds, extensions, name: who.name };
 }
