@@ -6,6 +6,7 @@ import { CASE_STATUS_META, type CaseStatus } from '@/types/case-status';
 import { menteeLabel } from '@/lib/utils/labels';
 import { mentoringOutcomeLabel, normalizeMentoringOutcome } from '@/lib/workflow/mentoring-outcome';
 import { observationRequiredMap } from '@/lib/workflow/observation-required';
+import { caseObservationRequired } from '@/lib/workflow/observation-rule';
 import { loadCaseExtensions } from '@/lib/workflow/extension';
 import { hoursText, minutesOf, type CaseExtension } from '@/lib/workflow/extension-rule';
 
@@ -194,7 +195,7 @@ export async function loadMentorDashboard(mentorId: string, programId: string, s
       hasObservation: hasObs.has(c.id),
       outcome: normalizeMentoringOutcome(c.mentoring_outcome),
       outcomeLabel: mentoringOutcomeLabel(normalizeMentoringOutcome(c.mentoring_outcome), c.roundsProgressed),
-      action: decideAction(c, rows, nextPlanned, reportPending, hasObs.has(c.id), href, obsRequired.get(c.support_type_id) ?? true, extByCase.get(c.id) ?? null, c.requiredRounds + (extraByCase.get(c.id) ?? 0)),
+      action: decideAction(c, rows, nextPlanned, reportPending, hasObs.has(c.id), href, caseObservationRequired(obsRequired.get(c.support_type_id) ?? true, c.mentoring_outcome), extByCase.get(c.id) ?? null, c.requiredRounds + (extraByCase.get(c.id) ?? 0)),
     };
   });
   const ORDER: Record<MentorActionKey, number> = { report: 0, revision: 1, plan_first: 2, observation: 3, closure: 4, upcoming: 5, plan_next: 6, wait_review: 7, settled: 8, inactive: 9 };

@@ -98,6 +98,15 @@ export function HourlyOnlyNotice() {
   );
 }
 
+/** 정시가 아닌 예전 회차를 수정할 때 (2026-12-07) — 시간 칸은 정시만 고를 수 있어 정시로 맞춘 값으로 시작한다 */
+export function OffHourNotice({ from, to }: { from: string; to: string }) {
+  return (
+    <p className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+      원래 등록된 시각은 <b>{from}</b> 입니다(정시가 아님). 1시간 단위로 맞춰 <b>{to}</b> 로 채워 두었습니다 — 실제 진행 시각에 맞게 시작·종료를 고른 뒤 저장하세요.
+    </p>
+  );
+}
+
 /** 지난 일시로 등록할 때의 안내 (2026-09-29) — 등록은 막지 않는다. 일정 수정 화면도 같은 문구를 쓴다 */
 export function PastScheduleNotice() {
   return (

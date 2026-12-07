@@ -10,7 +10,7 @@ import { createGroupSessionAction, deleteGroupSessionAction, updateGroupSessionA
 import { GROUP_MIN_MENTEES } from '@/lib/workflow/group-mentoring-rule';
 import { amountForMinutes } from '@/lib/settlement/round-amount';
 import { HourlyOnlyNotice, PastScheduleNotice, TimeSelect, endAfterStartChange, plusMinutes } from '@/components/mentor/round-form';
-import { OVERNIGHT_MAX_MINUTES, roundSpan, roundTimeRangeLabel } from '@/lib/workflow/round-time';
+import { OVERNIGHT_MAX_MINUTES, floorToHour, roundSpan, roundTimeRangeLabel } from '@/lib/workflow/round-time';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -127,8 +127,9 @@ function useSchedule(initial?: GroupSessionItem) {
   const s = initial ? kstDateTime(initial.startedAt) : { date: kstTodayYmd(), time: '14:00' };
   const e = initial ? kstDateTime(initial.endedAt) : { date: s.date, time: plusMinutes(s.time, 120) };
   const [date, setDate] = useState(s.date);
-  const [startTime, setStartTime] = useState(s.time);
-  const [endTime, setEndTime] = useState(e.time);
+  // 정시로 내린 값부터 (화면 표시 = 저장 값, 2026-12-07)
+  const [startTime, setStartTime] = useState(floorToHour(s.time));
+  const [endTime, setEndTime] = useState(floorToHour(e.time));
   const [mode, setMode] = useState<'online' | 'offline'>(initial?.mode ?? 'offline');
   const [place, setPlace] = useState(initial?.place ?? '');
   // 종료가 시작과 같거나 이르면 다음 날 (2026-11-10, round-time.ts) — 서버 검증과 같은 규칙

@@ -74,3 +74,19 @@ export function hmPlus(hhmm: string, addMinutes: number): string {
   const total = (((h ?? 0) * 60 + (m ?? 0) + addMinutes) % 1440 + 1440) % 1440;
   return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
 }
+
+/**
+ * (2026-12-07) 수정·정정 화면의 시각 초기값 = 정시로 내림.
+ * 시간 칸은 정시만 고를 수 있어(1시간 단위 규칙) 예전에 09:30 처럼 등록된 회차는 화면에 "09:00" 으로 보이면서
+ * 실제 값은 09:30 으로 남아 저장이 "1시간 단위로만" 오류로 막혔다. 화면에 보이는 값과 저장 값이 같도록 초기값부터 정시로 맞춘다.
+ */
+export function floorToHour(hhmm: string): string {
+  const [h] = hhmm.split(':');
+  return `${(h ?? '00').padStart(2, '0')}:00`;
+}
+
+/** 정시가 아닌 시각인가 — 수정 화면에서 "원래 시각" 안내를 띄울 때 */
+export function isOffHour(hhmm: string): boolean {
+  const m = hhmm.split(':')[1];
+  return !!m && m !== '00';
+}

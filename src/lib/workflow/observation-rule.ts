@@ -55,3 +55,13 @@ export function observationEditable(status: string, earlyClosure = false): boole
 export function closureRoundBase(earlyClosure: boolean, registeredRounds: number, groupRequired: number): number {
   return earlyClosure ? Math.max(1, registeredRounds) : groupRequired;
 }
+
+/**
+ * (2026-12-07) 이 케이스에 관찰의견서가 필요한가 — 라운드 설정(observation_required) + 케이스의 '포기' 표시.
+ * 멘토링을 진행하다 멘티가 포기한 케이스(운영사가 [중도 포기]로 표시, mentoring_outcome = gave_up)는 관찰의견서 없이 검수·종결한다.
+ * 중도 종결(멘토 요청)·종료 표시(ended)는 그대로 필요 — P86 결정("포기가 아닌 이상 필수").
+ * 종결 요청·검수 승인·검수 대기열·미제출 명단·멘토 할 일이 같이 읽는다.
+ */
+export function caseObservationRequired(groupRequired: boolean, mentoringOutcome: string | null | undefined): boolean {
+  return groupRequired && mentoringOutcome !== 'gave_up';
+}

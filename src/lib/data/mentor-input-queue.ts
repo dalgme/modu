@@ -1,6 +1,8 @@
 import 'server-only';
 
 import { observationRequiredMap } from '@/lib/workflow/observation-required';
+import { caseObservationRequired, closureRoundBase } from '@/lib/workflow/observation-rule';
+import { TRANSITIONS } from '@/lib/workflow/transitions';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { fetchAll, fetchAllIn } from '@/lib/supabase/paginate';
 import { kstDate } from '@/lib/settlement/rates';
@@ -39,8 +41,8 @@ export async function listMentorInputQueue(programId: string, supportTypeId: str
   const admin = createAdminClient();
   const today = kstDate(new Date());
 
-  const cases = await fetchAll<{ id: string; owner_name: string; business_name: string; status: CaseStatus; support_type_id: string; program_id: string }>((from, to) => {
-    let q = admin.from('cases').select('id, owner_name, business_name, status, support_type_id, program_id').eq('program_id', programId).in('status', QUEUE_STATUSES).order('owner_name');
+  const cases = await fetchAll<{ id: string; owner_name: string; business_name: string; status: CaseStatus; support_type_id: string; program_id: string; mentoring_outcome: string | null; early_closure_at: string | null }>((from, to) => {
+    let q = admin.from('cases').select('id, owner_name, business_name, status, support_type_id, program_id, mentoring_outcome, early_closure_at').eq('program_id', programId).in('status', QUEUE_STATUSES).order('owner_name');
     if (supportTypeId) q = q.eq('support_type_id', supportTypeId);
     return q.range(from, to);
   });
@@ -90,18 +92,36 @@ export async function listMentorInputQueue(programId: string, supportTypeId: str
       plannedWithoutReport: cl.filter((l) => !l.report_registered_at && kstDate(l.started_at) < today).length,
       reportedRounds: reported.length,
       requiredRounds: g?.required_rounds ?? 0,
-      hasObservation: obsWeb.has(c.id) || obsFile.has(c.id) || obsRequired.get(c.support_type_id) === false,
+      hasObservation: obsWeb.has(c.id) || obsFile.has(c.id) || !caseObservationRequired(obsRequired.get(c.support_type_id) ?? true, c.mentoring_outcome),
       closureReady: false,
     };
   });
 
-  // 종결 가능 판정 — 상태·회차·관찰의견서가 갖춰진 케이스만 서버 게이트 함수로 확인
-  const candidates = rows.filter((r) => (r.status === 'in_progress' || r.status === 'revision_requested') && r.reportedRounds >= r.requiredRounds && r.hasObservation);
-  await Promise.all(
-    candidates.map(async (r) => {
-      const readiness = await checkClosureReadiness(r.caseId);
-      r.closureReady = readiness.ok;
-    }),
-  );
+  // 종결 가능 판정 (2026-12-07 재작성) — checkClosureReadiness 를 케이스마다 부르면 수백 건 × DB 왕복 7번이라 검수 화면이 느려졌다.
+  // 같은 규칙(전이 상태 · 필수 회차 = closureRoundBase · 보고서 없는 회차 없음 · 관찰의견서 파일(포기 표시는 면제))을 이미 읽은 데이터로 판정하고,
+  // 행사에 '필수서류 게이트'(require_group_docs)가 켜져 있을 때만 그 함수로 다시 확인한다(8건씩).
+  const { data: program } = await admin.from('programs').select('closure_policy').eq('id', programId).maybeSingle();
+  const requireGroupDocs = !!((program?.closure_policy ?? {}) as { require_group_docs?: boolean }).require_group_docs;
+  const caseById = new Map(cases.map((c) => [c.id, c]));
+  const candidates: MentorInputQueueRow[] = [];
+  for (const r of rows) {
+    const c = caseById.get(r.caseId)!;
+    if (!TRANSITIONS.request_closure.from.includes(c.status as never)) continue;
+    const cl = logsByCase.get(r.caseId) ?? [];
+    const required = closureRoundBase(!!c.early_closure_at, cl.length, r.requiredRounds);
+    if (cl.length < required || cl.some((l) => !l.report_registered_at)) continue;
+    // 종결 요청 게이트는 업로드 파일만 인정(웹 작성 폐지 — OBSERVATION_WEB_DISABLED)
+    if (caseObservationRequired(obsRequired.get(c.support_type_id) ?? true, c.mentoring_outcome) && !obsFile.has(r.caseId)) continue;
+    if (requireGroupDocs) candidates.push(r);
+    else r.closureReady = true;
+  }
+  for (let i = 0; i < candidates.length; i += 8) {
+    await Promise.all(
+      candidates.slice(i, i + 8).map(async (r) => {
+        const readiness = await checkClosureReadiness(r.caseId);
+        r.closureReady = readiness.ok;
+      }),
+    );
+  }
   return rows;
 }

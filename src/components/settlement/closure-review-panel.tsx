@@ -3,7 +3,10 @@
 import { useState, useTransition } from 'react';
 import { AlertTriangle, CheckCircle2, Undo2 } from 'lucide-react';
 
+import { useRouter } from 'next/navigation';
+
 import { reviewClosureAction } from '@/lib/settlement/actions';
+import { setMentoringOutcomeAction } from '@/lib/workflow/mentoring-outcome-actions';
 import { useConfirm } from '@/components/common/confirm-dialog';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -55,7 +58,7 @@ export function ClosureReviewPanel({
   settledBefore?: SettledBefore[];
   estimates: ClosureEstimateProp[];
   observationUrl: string | null;
-  canApprove?: { ok: boolean; reason: string; settledAlready?: boolean };
+  canApprove?: { ok: boolean; reason: string; settledAlready?: boolean; observationBlocked?: boolean; gaveUp?: boolean };
   /** 'review' 권한 — 없으면 버튼을 숨긴다 (페이지가 hasCapability(ctx,'review') 로 계산) */
   canReview?: boolean;
   /** 보완 요청 가능 여부 = 전이 상수 review_revision (종결 요청 상태에서만). 종결 요청 전 승인 가능 케이스는 숨김 (2026-10-01) */
@@ -65,6 +68,23 @@ export function ClosureReviewPanel({
   const [pending, start] = useTransition();
   const [comment, setComment] = useState('');
   const { confirm, dialog } = useConfirm();
+  const router = useRouter();
+
+  /** (2026-12-07) 멘토링 도중 멘티가 포기한 케이스 — [중도 포기]로 표시하면 관찰의견서 없이 검수 (caseObservationRequired) */
+  const markGaveUp = async () => {
+    const ok = await confirm({
+      title: '중도 포기로 표시',
+      description: '멘토링을 진행하다 멘티가 포기한 케이스로 표시합니다.',
+      impact: ['이 케이스는 관찰의견서 없이 검수 승인할 수 있습니다(진행한 회차까지 정산).', '회원 명단·리포트에 \'중도 포기\'로 표시됩니다.', '표시는 회원 명단 > 멘티 [정보 수정]에서 [구분 없음]으로 되돌릴 수 있습니다.'],
+      confirmLabel: '중도 포기로 표시',
+    });
+    if (!ok) return;
+    start(async () => {
+      const r = await setMentoringOutcomeAction(caseId, 'gave_up');
+      toast(r.ok ? { title: '중도 포기로 표시했습니다. 관찰의견서 없이 검수할 수 있습니다.' } : { title: r.error, variant: 'destructive' });
+      if (r.ok) router.refresh();
+    });
+  };
 
   const totalNet = estimates.reduce((s, e) => s + e.figures.net, 0);
   const hasRoundIds = estimates.length > 0 && estimates.every((e) => Array.isArray(e.roundIds));
@@ -128,6 +148,17 @@ export function ClosureReviewPanel({
           <p className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50/60 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/20 dark:text-amber-100">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
             <span>승인 불가: {canApprove.reason}</span>
+          </p>
+        )}
+        {canApprove.observationBlocked && canReview && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-violet-300 bg-violet-50/60 px-3 py-2 text-xs text-violet-950 dark:bg-violet-950/20 dark:text-violet-100">
+            <span>멘토링을 진행하다 <b>멘티가 포기</b>해서 관찰의견서를 받을 수 없나요?</span>
+            <Button size="sm" variant="outline" onClick={() => void markGaveUp()} disabled={pending}>중도 포기로 표시 · 관찰의견서 없이 검수</Button>
+          </div>
+        )}
+        {canApprove.gaveUp && (
+          <p className="rounded-lg border border-violet-300 bg-violet-50/60 px-3 py-2 text-xs text-violet-950 dark:bg-violet-950/20 dark:text-violet-100">
+            <b>중도 포기</b>로 표시된 케이스 — 관찰의견서 없이 진행한 회차까지 검수·정산합니다.
           </p>
         )}
         {settledBefore.length > 0 && (

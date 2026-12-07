@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { closureRoundBase, normalizeObservationTiming, observationEditable, observationUploadGate } from './observation-rule';
+import { closureRoundBase, normalizeObservationTiming, observationEditable, observationUploadGate, caseObservationRequired } from './observation-rule';
 
 const r = (n: number, reported: boolean) => ({ round_no: n, report_registered_at: reported ? '2026-09-01T00:00:00Z' : null });
 
@@ -64,5 +64,14 @@ describe('중도 종결 관찰의견서 (2026-11-23 면제 폐지)', () => {
     ];
     expect(observationUploadGate(rounds, closureRoundBase(true, rounds.length, 4)).ok).toBe(true);
     expect(observationUploadGate(rounds, closureRoundBase(false, rounds.length, 4)).ok).toBe(false);
+  });
+});
+
+describe('케이스별 관찰의견서 필요 여부 (2026-12-07)', () => {
+  it('라운드가 요구해도 중도 포기 표시 케이스는 면제, 중도 종료(ended) 표시는 그대로 필요', () => {
+    expect(caseObservationRequired(true, null)).toBe(true);
+    expect(caseObservationRequired(true, 'gave_up')).toBe(false);
+    expect(caseObservationRequired(true, 'ended')).toBe(true);
+    expect(caseObservationRequired(false, null)).toBe(false);
   });
 });

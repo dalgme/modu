@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { observationRequiredFor } from '@/lib/workflow/observation-required';
-import { closureRoundBase } from '@/lib/workflow/observation-rule';
+import { caseObservationRequired, closureRoundBase } from '@/lib/workflow/observation-rule';
 import { loadCaseExtension } from '@/lib/workflow/extension';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { queueNotification } from '@/lib/workflow/notifications';
@@ -30,6 +30,8 @@ export interface ApprovalReadiness {
   earlyClosure?: boolean;
   /** 이미 확정(취소 아님) 정산이 있어, 미정산 회차가 0건이어도 승인(종결)만 진행할 수 있는 케이스 (P32 리뷰 #7) */
   settledAlready?: boolean;
+  /** (2026-12-07) 운영사가 [중도 포기]로 표시한 케이스 — 관찰의견서 없이 검수 */
+  gaveUp?: boolean;
 }
 
 /**
@@ -40,7 +42,7 @@ export interface ApprovalReadiness {
  */
 export async function canApproveClosure(caseId: string): Promise<ApprovalReadiness> {
   const admin = createAdminClient();
-  const { data: c } = await admin.from('cases').select('id, status, program_id, support_type_id, early_closure_at').eq('id', caseId).maybeSingle();
+  const { data: c } = await admin.from('cases').select('id, status, program_id, support_type_id, early_closure_at, mentoring_outcome').eq('id', caseId).maybeSingle();
   if (!c) return { ok: false, reason: '케이스를 찾을 수 없습니다.', reported: 0, required: 0, hasObservation: false };
   const [{ data: group }, { data: program }, { data: logs }, { data: obsFile }, { count: settledCount }] = await Promise.all([
     admin.from('support_types').select('required_rounds').eq('id', c.support_type_id).maybeSingle(),
@@ -58,14 +60,16 @@ export async function canApproveClosure(caseId: string): Promise<ApprovalReadine
   const reported = rounds.filter((r) => r.report_registered_at).length;
   // 관찰의견서 = 업로드 파일만 인정 (P39 — 웹 작성 폐지, 종결 요청 게이트와 같은 기준)
   const hasObservation = !!obsFile;
-  const observationRequired = await observationRequiredFor(c.support_type_id);
-  const base = { reported, required, hasObservation, observationRequired, earlyClosure, settledAlready: (settledCount ?? 0) > 0 };
+  // (2026-12-07) 진행 후 포기한 멘티([중도 포기] 표시)는 관찰의견서 없이 검수 — 종결 요청·대기열과 같은 함수
+  const observationRequired = caseObservationRequired(await observationRequiredFor(c.support_type_id), (c as { mentoring_outcome?: string | null }).mentoring_outcome);
+  const gaveUp = (c as { mentoring_outcome?: string | null }).mentoring_outcome === 'gave_up';
+  const base = { reported, required, hasObservation, observationRequired, earlyClosure, settledAlready: (settledCount ?? 0) > 0, gaveUp };
   const denied = assertTransition('review_approve', c.status);
   if (denied) return { ok: false, reason: denied, ...base };
   if (rounds.length < required) return { ok: false, reason: `필수 회차 ${required}회 중 ${rounds.length}회만 등록되어 있습니다.`, ...base };
   const unreported = rounds.filter((r) => !r.report_registered_at).map((r) => r.round_no);
   if (unreported.length > 0) return { ok: false, reason: `보고서가 없는 회차(${unreported.join('·')}회차)가 있습니다. 멘토에게 보완을 요청하세요.`, ...base };
-  if (observationRequired && !hasObservation) return { ok: false, reason: '관찰의견서 파일이 아직 등록되지 않았습니다.', ...base };
+  if (observationRequired && !hasObservation) return { ok: false, reason: '관찰의견서 파일이 아직 등록되지 않았습니다. (멘토링 도중 멘티가 포기한 경우 [중도 포기로 표시]하면 관찰의견서 없이 검수할 수 있습니다)', ...base };
   // (2026-11-25) 라운드 연장(예: 1기 3라운드)으로 다시 연 케이스 — 정산 안 된 추가 회차 보고서가 있어야 검수한다(빈 승인으로 단계만 넘어가는 것 방지)
   if (extension.active && (settledCount ?? 0) > 0 && !rounds.some((r) => r.report_registered_at && !r.settlement_id)) {
     return { ok: false, reason: `${extension.label} 추가 회차의 보고서가 등록되면 검수할 수 있습니다.`, ...base };

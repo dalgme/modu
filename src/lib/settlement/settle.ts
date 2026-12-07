@@ -7,7 +7,8 @@ import { queueNotification } from '@/lib/workflow/notifications';
 import { getBranding } from '@/lib/programs/data';
 import { fmt } from '@/lib/programs/branding';
 import { computeSettlement, WITHHOLDING_LABELS, type SettlementResult, type SettlementRoundInput } from '@/lib/settlement/compute';
-import { resolveWithholding, type ResolvedWithholding } from '@/lib/settlement/policy';
+import { resolveWithholding, withholdingFrom, type ResolvedWithholding } from '@/lib/settlement/policy';
+import { fetchAllIn } from '@/lib/supabase/paginate';
 import { canCancelSettlement, SETTLEMENT_CANCEL_DENIED } from '@/lib/workflow/transitions';
 import type { Json, Tables } from '@/types/database';
 
@@ -69,6 +70,72 @@ export async function estimateSettlements(caseId: string, mentorId?: string): Pr
   for (const [mid, list] of Array.from(byMentor.entries())) {
     const withholding = await resolveWithholding(c.program_id, c.support_type_id, mid);
     out.push({ mentorId: mid, mentorName: names.get(mid) ?? '-', rounds: list, result: computeSettlement({ rounds: list, withholding: withholding.policy }), withholding });
+  }
+  return out;
+}
+
+/**
+ * 예상 정산 일괄 계산 (2026-12-07) — 검수 대기열처럼 케이스가 수백 건인 화면용.
+ * estimateSettlements 를 케이스마다 차례로 부르면 케이스당 DB 왕복 4~5번 × 수백 건이라 화면이 10초 넘게 걸렸다.
+ * 회차·멘토 이름·원천징수 설정을 한꺼번에 읽고, 계산은 확정과 같은 computeSettlement·withholdingFrom 을 쓴다(값은 한 건씩 계산한 것과 같다).
+ */
+export async function estimateSettlementsBatch(cases: { id: string; program_id: string; support_type_id: string }[]): Promise<Map<string, SettlementEstimate[]>> {
+  const out = new Map<string, SettlementEstimate[]>();
+  if (cases.length === 0) return out;
+  const admin = createAdminClient();
+  const caseIds = cases.map((c) => c.id);
+  const logs = await fetchAllIn<{ id: string; case_id: string; round_no: number; mode: string; started_at: string; unit_price_snapshot: number; amount_snapshot: number; is_extra: boolean; mentor_id: string }>(caseIds, (chunk, from, to) =>
+    admin
+      .from('mentoring_logs')
+      .select('id, case_id, round_no, mode, started_at, unit_price_snapshot, amount_snapshot, is_extra, mentor_id')
+      .in('case_id', chunk)
+      .is('settlement_id', null)
+      .not('report_registered_at', 'is', null)
+      .order('round_no')
+      .range(from, to),
+  );
+  if (logs.length === 0) return out;
+  const mentorIds = Array.from(new Set(logs.map((l) => l.mentor_id)));
+  const programIds = Array.from(new Set(cases.map((c) => c.program_id)));
+  const groupIds = Array.from(new Set(cases.map((c) => c.support_type_id)));
+  const [users, { data: programs }, { data: groups }, members] = await Promise.all([
+    fetchAllIn<{ id: string; name: string }>(mentorIds, (chunk, from, to) => admin.from('users').select('id, name').in('id', chunk).range(from, to)),
+    admin.from('programs').select('id, default_withholding_method, withholding_params').in('id', programIds),
+    admin.from('support_types').select('id, withholding_method').in('id', groupIds),
+    fetchAllIn<{ support_type_id: string; user_id: string; withholding_method: string | null }>(mentorIds, (chunk, from, to) =>
+      admin.from('support_type_members').select('support_type_id, user_id, withholding_method').in('user_id', chunk).in('support_type_id', groupIds).range(from, to),
+    ),
+  ]);
+  const names = new Map(users.map((u) => [u.id, u.name]));
+  const programOf = new Map((programs ?? []).map((p) => [p.id, p]));
+  const groupMethod = new Map((groups ?? []).map((g) => [g.id, g.withholding_method as string | null]));
+  // resolveWithholding 은 (그룹, 멘토) 행을 maybeSingle 로 읽는다 — 행이 2개 이상이면 값 없음으로 본다(같은 결과)
+  const memberRows = new Map<string, { n: number; method: string | null }>();
+  for (const m of members) {
+    const key = `${m.support_type_id}:${m.user_id}`;
+    const prev = memberRows.get(key);
+    memberRows.set(key, { n: (prev?.n ?? 0) + 1, method: m.withholding_method });
+  }
+  const caseOf = new Map(cases.map((c) => [c.id, c]));
+  const byCaseMentor = new Map<string, Map<string, SettlementRoundInput[]>>();
+  for (const r of [...logs].sort((a, b) => a.round_no - b.round_no)) {
+    const m = byCaseMentor.get(r.case_id) ?? byCaseMentor.set(r.case_id, new Map()).get(r.case_id)!;
+    m.set(r.mentor_id, [
+      ...(m.get(r.mentor_id) ?? []),
+      { log_id: r.id, round_no: r.round_no, mode: r.mode as SettlementRoundInput['mode'], started_at: r.started_at, unit_price_snapshot: Number(r.unit_price_snapshot), amount_snapshot: Number(r.amount_snapshot), is_extra: r.is_extra, mentor_id: r.mentor_id },
+    ]);
+  }
+  for (const [caseId, byMentor] of Array.from(byCaseMentor.entries())) {
+    const c = caseOf.get(caseId);
+    const program = c ? programOf.get(c.program_id) : undefined;
+    if (!c || !program) continue;
+    const list: SettlementEstimate[] = [];
+    for (const [mid, rounds] of Array.from(byMentor.entries())) {
+      const mr = memberRows.get(`${c.support_type_id}:${mid}`);
+      const withholding = withholdingFrom(program, groupMethod.get(c.support_type_id) ?? null, mr && mr.n === 1 ? mr.method : null);
+      list.push({ mentorId: mid, mentorName: names.get(mid) ?? '-', rounds, result: computeSettlement({ rounds, withholding: withholding.policy }), withholding });
+    }
+    out.set(caseId, list);
   }
   return out;
 }

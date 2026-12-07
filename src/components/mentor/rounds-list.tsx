@@ -9,8 +9,8 @@ import { deleteRoundAction, updatePlannedRoundAction, deletePlannedRoundAction }
 import { correctRoundAction } from '@/lib/workflow/round-correction-actions';
 import { RoundReportForm } from '@/components/mentor/round-report-form';
 import { GroupBadge } from '@/components/mentor/group-badge';
-import { HourlyOnlyNotice, PastScheduleNotice, TimeSelect, endAfterStartChange } from '@/components/mentor/round-form';
-import { OVERNIGHT_MAX_MINUTES, roundSpan, roundTimeRangeLabel } from '@/lib/workflow/round-time';
+import { HourlyOnlyNotice, OffHourNotice, PastScheduleNotice, TimeSelect, endAfterStartChange } from '@/components/mentor/round-form';
+import { OVERNIGHT_MAX_MINUTES, floorToHour, isOffHour, roundSpan, roundTimeRangeLabel } from '@/lib/workflow/round-time';
 import { FileActions } from '@/components/files/file-preview';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/hooks/use-toast';
@@ -30,8 +30,10 @@ export function PlannedRoundEditor({ caseId, round, onClose }: { caseId: string;
   const s = toLocalParts(round.started_at);
   const e = toLocalParts(round.ended_at);
   const [date, setDate] = useState(s.date);
-  const [startTime, setStartTime] = useState(s.time);
-  const [endTime, setEndTime] = useState(e.time);
+  // 정시로 내린 값부터 (화면 표시 = 저장 값) — 원래 09:30 처럼 정시가 아니었다면 아래 안내로 알린다
+  const [startTime, setStartTime] = useState(floorToHour(s.time));
+  const [endTime, setEndTime] = useState(floorToHour(e.time));
+  const offHour = isOffHour(s.time) || isOffHour(e.time);
   const [mode, setMode] = useState<'online' | 'offline'>(round.mode === 'offline' ? 'offline' : 'online');
   const [place, setPlace] = useState(round.place ?? '');
 
@@ -67,6 +69,7 @@ export function PlannedRoundEditor({ caseId, round, onClose }: { caseId: string;
     <div className="mt-2 flex flex-col gap-2 rounded-lg border border-sky-300 bg-sky-50/50 p-3 text-sm dark:border-sky-800 dark:bg-sky-950/20">
       <p className="font-semibold">{round.round_no}회차 일정 수정</p>
       <HourlyOnlyNotice />
+      {offHour && <OffHourNotice from={`${s.time}~${e.time}`} to={`${startTime}~${endTime}`} />}
       {date && startTime && new Date(`${date}T${startTime}:00+09:00`).getTime() <= Date.now() && <PastScheduleNotice />}
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs">
@@ -110,8 +113,10 @@ function OperatorCorrectEditor({ caseId, round, onClose }: { caseId: string; rou
   const s = toLocalParts(round.started_at);
   const e = toLocalParts(round.ended_at);
   const [date, setDate] = useState(s.date);
-  const [startTime, setStartTime] = useState(s.time);
-  const [endTime, setEndTime] = useState(e.time);
+  // 정시로 내린 값부터 (화면 표시 = 저장 값) — 원래 09:30 처럼 정시가 아니었다면 아래 안내로 알린다
+  const [startTime, setStartTime] = useState(floorToHour(s.time));
+  const [endTime, setEndTime] = useState(floorToHour(e.time));
+  const offHour = isOffHour(s.time) || isOffHour(e.time);
   const [mode, setMode] = useState<'online' | 'offline'>(round.mode === 'offline' ? 'offline' : 'online');
   const [place, setPlace] = useState(round.place ?? '');
   const [reason, setReason] = useState('');
@@ -151,6 +156,7 @@ function OperatorCorrectEditor({ caseId, round, onClose }: { caseId: string; rou
     <div className="mt-2 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50/50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/20">
       <p className="font-semibold">{round.round_no}회차 정정 (운영사)</p>
       <HourlyOnlyNotice />
+      {offHour && <OffHourNotice from={`${s.time}~${e.time}`} to={`${startTime}~${endTime}`} />}
       <div className="flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs">
           일자

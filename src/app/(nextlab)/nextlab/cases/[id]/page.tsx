@@ -155,7 +155,7 @@ export default async function Page({ params }: { params: { id: string } }) {
             caseId={item.id}
             estimates={estimateProps}
             observationUrl={obsFile?.url ?? null}
-            canApprove={{ ok: approval.ok, reason: approval.reason ?? '', settledAlready: 'settledAlready' in approval ? !!approval.settledAlready : false }}
+            canApprove={{ ok: approval.ok, reason: approval.reason ?? '', settledAlready: 'settledAlready' in approval ? !!approval.settledAlready : false, gaveUp: 'gaveUp' in approval ? !!approval.gaveUp : false, observationBlocked: 'observationRequired' in approval && !!approval.observationRequired && !approval.hasObservation && !approval.ok }}
             settledBefore={settlements
               .filter((s) => s.status !== 'canceled')
               .map((s) => ({ id: s.id, mentorName: s.mentorName, kind: s.kind, rounds: s.roundCount, gross: Number(s.gross), net: Number(s.net), batchTitle: s.batchTitle ?? null, batchStatus: s.batchStatus ?? null }))} canReview={hasCapability(ctx, 'review')} canRevise={canTransition('review_revision', item.status)} />

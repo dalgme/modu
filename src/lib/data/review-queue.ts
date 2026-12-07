@@ -1,10 +1,10 @@
 import 'server-only';
 
 import { observationRequiredMap } from '@/lib/workflow/observation-required';
-import { closureRoundBase } from '@/lib/workflow/observation-rule';
+import { caseObservationRequired, closureRoundBase } from '@/lib/workflow/observation-rule';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { fetchAllIn } from '@/lib/supabase/paginate';
-import { estimateSettlements } from '@/lib/settlement/settle';
+import { estimateSettlementsBatch } from '@/lib/settlement/settle';
 
 /**
  * (P31) 운영사 검수 대기열 — closure_requested(검수 대기) / revision_requested(보완 요청 중) 케이스를
@@ -53,7 +53,7 @@ export async function listReviewQueue(programId: string, groupId: string | null)
   const admin = createAdminClient();
   let q = admin
     .from('cases')
-    .select('id, owner_name, business_name, status, updated_at, support_type_id, early_closure_at, support_types(name, required_rounds)')
+    .select('id, owner_name, business_name, status, updated_at, support_type_id, early_closure_at, mentoring_outcome, support_types(name, required_rounds)')
     .eq('program_id', programId)
     .in('status', ['closure_requested', 'revision_requested', 'in_progress']);
   if (groupId) q = q.eq('support_type_id', groupId);
@@ -62,17 +62,18 @@ export async function listReviewQueue(programId: string, groupId: string | null)
   if (list.length === 0) return { pending: [], revision: [] };
   const caseIds = list.map((c) => c.id);
 
-  const [logs, history, { data: obsFiles }, { data: responses }, { data: assigns }, { data: extra }, { data: reviews }] = await Promise.all([
+  // (2026-12-07) 케이스가 수백 건이라 in() 은 200개씩 나눠 읽는다(fetchAllIn) — 한 번에 넣으면 주소가 너무 길어 조용히 실패할 수 있다
+  const [logs, history, obsFiles, responses, assigns, extra, reviews] = await Promise.all([
     fetchAllIn<{ case_id: string; report_registered_at: string | null; settlement_id: string | null }>(caseIds, (chunk, from, to) => admin.from('mentoring_logs').select('case_id, report_registered_at, settlement_id').in('case_id', chunk).range(from, to)),
     fetchAllIn<{ case_id: string; to_status: string; created_at: string }>(caseIds, (chunk, from, to) => admin.from('case_status_history').select('case_id, to_status, created_at').in('case_id', chunk).in('to_status', ['closure_requested', 'revision_requested']).order('created_at', { ascending: false }).range(from, to)),
-    admin.from('documents').select('case_id').in('case_id', caseIds).eq('doc_key', 'observation_report'),
-    admin.from('survey_responses').select('case_id').in('case_id', caseIds),
-    admin.from('mentor_assignments').select('case_id, mentor_id').in('case_id', caseIds).eq('is_active', true),
-    admin.from('round_extension_requests').select('case_id, extra_rounds').in('case_id', caseIds).eq('status', 'approved'),
-    admin.from('reviews').select('case_id, comment, created_at').in('case_id', caseIds).eq('result', 'revision_requested').order('created_at', { ascending: false }),
+    fetchAllIn<{ case_id: string }>(caseIds, (chunk, from, to) => admin.from('documents').select('case_id').in('case_id', chunk).eq('doc_key', 'observation_report').range(from, to)),
+    fetchAllIn<{ case_id: string }>(caseIds, (chunk, from, to) => admin.from('survey_responses').select('case_id').in('case_id', chunk).range(from, to)),
+    fetchAllIn<{ case_id: string; mentor_id: string }>(caseIds, (chunk, from, to) => admin.from('mentor_assignments').select('case_id, mentor_id').in('case_id', chunk).eq('is_active', true).range(from, to)),
+    fetchAllIn<{ case_id: string; extra_rounds: number | null }>(caseIds, (chunk, from, to) => admin.from('round_extension_requests').select('case_id, extra_rounds').in('case_id', chunk).eq('status', 'approved').range(from, to)),
+    fetchAllIn<{ case_id: string; comment: string | null; created_at: string }>(caseIds, (chunk, from, to) => admin.from('reviews').select('case_id, comment, created_at').in('case_id', chunk).eq('result', 'revision_requested').order('created_at', { ascending: false }).range(from, to)),
   ]);
   const mentorIds = Array.from(new Set((assigns ?? []).map((a) => a.mentor_id)));
-  const { data: mentors } = mentorIds.length ? await admin.from('users').select('id, name').in('id', mentorIds) : { data: [] as { id: string; name: string }[] };
+  const mentors = await fetchAllIn<{ id: string; name: string }>(mentorIds, (chunk, from, to) => admin.from('users').select('id, name').in('id', chunk).range(from, to));
   const mentorName = new Map((mentors ?? []).map((m) => [m.id, m.name]));
   const mentorOf = new Map((assigns ?? []).map((a) => [a.case_id, a.mentor_id]));
   const obsFile = new Set((obsFiles ?? []).map((d) => d.case_id));
@@ -99,18 +100,27 @@ export async function listReviewQueue(programId: string, groupId: string | null)
   const groupIds = Array.from(new Set(list.map((c) => c.support_type_id)));
   const obsRequired = await observationRequiredMap(groupIds);
 
-  const items: ReviewQueueItem[] = [];
-  for (const c of list) {
+  // 1) 대기열에 실을 케이스 고르기 → 2) 예상 정산을 한꺼번에 계산 (2026-12-07 — 케이스마다 차례로 계산해 10초 넘게 걸리던 문제)
+  const chosen = list.filter((c) => {
     const st = c.support_types as unknown as { name: string; required_rounds: number } | null;
     const rounds = logsByCase.get(c.id) ?? [];
     const reported = rounds.filter((r) => r.report_registered_at);
     // 진행 중 케이스는 승인 게이트(canApproveClosure)와 같은 조건 — 필수 회차 이상 · 전부 보고서 · 관찰의견서 파일 — 일 때만 'ready' 로 싣는다
-    if (c.status === 'in_progress' && !(rounds.length >= (st?.required_rounds ?? 0) && (st?.required_rounds ?? 0) > 0 && reported.length === rounds.length && (obsFile.has(c.id) || obsRequired.get(c.support_type_id) === false))) continue;
+    if (c.status === 'in_progress' && !(rounds.length >= (st?.required_rounds ?? 0) && (st?.required_rounds ?? 0) > 0 && reported.length === rounds.length && (obsFile.has(c.id) || !caseObservationRequired(obsRequired.get(c.support_type_id) ?? true, c.mentoring_outcome)))) return false;
     // (2026-11-25) 이미 정산된 회차뿐인 진행 중 케이스(라운드 연장으로 다시 연 케이스 등)는 새 보고서가 생길 때까지 '서류 완비'로 싣지 않는다 — 승인 게이트와 같은 규칙
-    if (c.status === 'in_progress' && (settledByCase.get(c.id)?.length ?? 0) > 0 && !rounds.some((r) => r.report_registered_at && !r.settlement_id)) continue;
+    if (c.status === 'in_progress' && (settledByCase.get(c.id)?.length ?? 0) > 0 && !rounds.some((r) => r.report_registered_at && !r.settlement_id)) return false;
+    return true;
+  });
+  const estimates = await estimateSettlementsBatch(chosen.map((c) => ({ id: c.id, program_id: programId, support_type_id: c.support_type_id })));
+
+  const items: ReviewQueueItem[] = [];
+  for (const c of chosen) {
+    const st = c.support_types as unknown as { name: string; required_rounds: number } | null;
+    const rounds = logsByCase.get(c.id) ?? [];
+    const reported = rounds.filter((r) => r.report_registered_at);
     const status = c.status === 'in_progress' ? 'ready' : (c.status as 'closure_requested' | 'revision_requested');
     const enteredAt = status === 'ready' ? c.updated_at : (entered.get(`${c.id}:${status}`) ?? c.updated_at);
-    const est = await estimateSettlements(c.id);
+    const est = estimates.get(c.id) ?? [];
     const mid = mentorOf.get(c.id) ?? null;
     items.push({
       caseId: c.id,
@@ -130,7 +140,8 @@ export async function listReviewQueue(programId: string, groupId: string | null)
       extraRounds: extraOf.get(c.id) ?? 0,
       hasObservation: obsFile.has(c.id),
       // (2026-11-23) 중도 종결도 관찰의견서 필수 — 면제 폐지, 그룹 설정만 따른다
-      observationRequired: obsRequired.get(c.support_type_id) ?? true,
+      // (2026-12-07) 진행 후 포기([중도 포기] 표시)는 관찰의견서 면제 — 승인 게이트와 같은 함수
+      observationRequired: caseObservationRequired(obsRequired.get(c.support_type_id) ?? true, c.mentoring_outcome),
       surveyAnswered: surveyed.has(c.id),
       expectedNet: est.reduce((s, e) => s + e.result.net, 0),
       settledNet: (settledByCase.get(c.id) ?? []).reduce((s, x) => s + x, 0),

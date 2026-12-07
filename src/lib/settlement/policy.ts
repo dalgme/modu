@@ -29,13 +29,25 @@ export async function resolveWithholding(programId: string, supportTypeId: strin
   ]);
   if (!program) throw new Error('행사를 찾을 수 없습니다.');
 
+  return withholdingFrom(program, group?.withholding_method ?? null, member?.withholding_method ?? null);
+}
+
+/**
+ * 원천징수 방식 고르기 — 순수 함수 (2026-12-07). resolveWithholding(한 건)과 검수 대기열 일괄 계산(estimateSettlementsBatch)이
+ * 같은 규칙을 쓰도록 분리했다: 멘토별 그룹 설정 → 그룹 설정 → 행사 기본.
+ */
+export function withholdingFrom(
+  program: { default_withholding_method: string; withholding_params: unknown },
+  groupMethod: string | null,
+  memberMethod: string | null,
+): ResolvedWithholding {
   let method: WithholdingMethod;
   let source: ResolvedWithholding['source'];
-  if (member?.withholding_method) {
-    method = member.withholding_method as WithholdingMethod;
+  if (memberMethod) {
+    method = memberMethod as WithholdingMethod;
     source = 'mentor_in_group';
-  } else if (group?.withholding_method) {
-    method = group.withholding_method as WithholdingMethod;
+  } else if (groupMethod) {
+    method = groupMethod as WithholdingMethod;
     source = 'group';
   } else {
     method = program.default_withholding_method as WithholdingMethod;

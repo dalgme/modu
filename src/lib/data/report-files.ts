@@ -7,7 +7,7 @@ import { mergedReportStatusForCases } from '@/lib/files/merged-report';
 import type { MergedReportStatus } from '@/lib/files/merged-report-shared';
 import { loadInactiveMemberIds } from '@/lib/data/inactive-members';
 import { observationRequiredMap } from '@/lib/workflow/observation-required';
-import { closureRoundBase } from '@/lib/workflow/observation-rule';
+import { caseObservationRequired, closureRoundBase } from '@/lib/workflow/observation-rule';
 import { isProgressedRound } from '@/lib/workflow/force-end-rule';
 import { mentoringOutcomeLabel, normalizeMentoringOutcome } from '@/lib/workflow/mentoring-outcome';
 import { CASE_STATUS_META, isCaseStatus } from '@/types/case-status';
@@ -142,7 +142,8 @@ export async function loadReportFiles(programId: string, groupId: string | null)
       const os = obsStat.get(c.support_type_id) ?? obsStat.set(c.support_type_id, { target: 0, submitted: 0, missing: 0 }).get(c.support_type_id)!;
       os.target += 1;
       if (obs) os.submitted += 1;
-      if (isObservationMissing({ status: c.status, observationRequired: required, hasObservation: !!obs, countedInFiles: true })) {
+      // (2026-12-07) [중도 포기] 표시 케이스는 관찰의견서 면제 — 미제출로 세지 않는다
+      if (isObservationMissing({ status: c.status, observationRequired: caseObservationRequired(required, c.mentoring_outcome), hasObservation: !!obs, countedInFiles: true })) {
         os.missing += 1;
         const mid = activeMentor.get(c.id) ?? null;
         missingRows.push({

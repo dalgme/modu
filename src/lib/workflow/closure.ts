@@ -12,7 +12,7 @@ import { uploadFile, moveFile, sha256Hex } from '@/lib/storage/files';
 import { queueNotification } from '@/lib/workflow/notifications';
 import { assertTransition, TRANSITIONS } from '@/lib/workflow/transitions';
 import { getRoundAllowance } from '@/lib/data/rounds';
-import { closureRoundBase, observationEditable, observationUploadGate } from '@/lib/workflow/observation-rule';
+import { caseObservationRequired, closureRoundBase, observationEditable, observationUploadGate } from '@/lib/workflow/observation-rule';
 import { observationRequiredFor, observationTimingFor } from '@/lib/workflow/observation-required';
 import type { MentorRequestKind } from '@/lib/workflow/mentor-request-kind';
 import { missingRequiredMenteeDocs } from '@/lib/workflow/case-documents';
@@ -188,7 +188,7 @@ async function replaceObservationDocument(
  */
 export async function checkClosureReadiness(caseId: string): Promise<{ ok: boolean; hint: string; reported: number; required: number }> {
   const admin = createAdminClient();
-  const { data: c } = await admin.from('cases').select('id, status, program_id, support_type_id, early_closure_at').eq('id', caseId).maybeSingle();
+  const { data: c } = await admin.from('cases').select('id, status, program_id, support_type_id, early_closure_at, mentoring_outcome').eq('id', caseId).maybeSingle();
   if (!c) return { ok: false, hint: '케이스를 찾을 수 없습니다.', reported: 0, required: 0 };
   const [{ data: group }, { data: program }, { data: logs }, { data: obs }, { data: obsFile }] = await Promise.all([
     admin.from('support_types').select('required_rounds').eq('id', c.support_type_id).maybeSingle(),
@@ -210,7 +210,8 @@ export async function checkClosureReadiness(caseId: string): Promise<{ ok: boole
   const content = obs ? normalizeObservation(obs.content) : EMPTY;
   const webOk = !OBSERVATION_WEB_DISABLED && content.summary.trim().length > 0;
   // (2026-10-15) 관찰의견서가 필요 없는 그룹(예: 1기 2라운드)은 회차 보고서만으로 종결 요청
-  const obsRequired = await observationRequiredFor(c.support_type_id);
+  // (2026-12-07) 진행 후 포기한 멘티(운영사가 [중도 포기] 표시)도 관찰의견서 없이 — caseObservationRequired
+  const obsRequired = caseObservationRequired(await observationRequiredFor(c.support_type_id), (c as { mentoring_outcome?: string | null }).mentoring_outcome);
   if (obsRequired && !(webOk || !!obsFile)) return { ok: false, hint: '모든 회차 보고서가 등록되었습니다. 관찰의견서 파일을 올리면 종결을 요청할 수 있습니다.', ...base };
   const policy = (program?.closure_policy ?? {}) as { require_group_docs?: boolean };
   if (policy.require_group_docs) {
@@ -228,7 +229,7 @@ export async function requestClosure(caseId: string, mentorId: string): Promise<
   const admin = createAdminClient();
   const { data: c } = await admin
     .from('cases')
-    .select('id, status, program_id, support_type_id, business_name, owner_name, mentee_id, early_closure_at')
+    .select('id, status, program_id, support_type_id, business_name, owner_name, mentee_id, early_closure_at, mentoring_outcome')
     .eq('id', caseId)
     .maybeSingle();
   if (!c) return { ok: false, error: '케이스를 찾을 수 없습니다.' };
@@ -263,7 +264,7 @@ export async function requestClosure(caseId: string, mentorId: string): Promise<
 
   const content = obs ? normalizeObservation(obs.content) : EMPTY;
   const hasWeb = !OBSERVATION_WEB_DISABLED && content.summary.trim().length > 0;
-  const obsRequired = await observationRequiredFor(c.support_type_id);
+  const obsRequired = caseObservationRequired(await observationRequiredFor(c.support_type_id), (c as { mentoring_outcome?: string | null }).mentoring_outcome);
   if (obsRequired && !hasWeb && !obsFile) return { ok: false, error: '관찰의견서 파일을 올린 뒤 종결을 요청하세요.' };
   // 우선순위 (P31): 업로드된 완성본이 웹 작성본(updated_at)보다 나중에 올라왔으면 그 파일을 유지하고 PDF 를 다시 만들지 않는다.
   // 반대(웹 작성본이 더 최신)면 기존처럼 웹 작성본으로 PDF 를 생성해 단일본을 교체한다.

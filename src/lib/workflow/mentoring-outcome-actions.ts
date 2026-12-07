@@ -46,6 +46,8 @@ export async function setMentoringOutcomeAction(caseId: string, outcomeRaw: stri
   });
 
   revalidatePath('/nextlab/roster');
+  revalidatePath(`/nextlab/cases/${caseId}`);
+  revalidatePath('/nextlab/review');
   revalidatePath('/nextlab/reports');
   revalidatePath(`/nextlab/cases/${caseId}`);
   return { ok: true, message: outcome ? `${c.owner_name} 멘티를 '${MENTORING_OUTCOME_LABELS[outcome]}'로 표시했습니다.` : `${c.owner_name} 멘티의 구분을 해제했습니다.` };

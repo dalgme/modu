@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hmPlus, roundSpan, roundSpanError, roundTimeRangeLabel } from './round-time';
+import { hmPlus, roundSpan, roundSpanError, roundTimeRangeLabel, floorToHour, isOffHour } from './round-time';
 
 describe('회차 시간 — 자정 넘기기', () => {
   it('21:00~00:00 = 자정까지 3시간', () => {
@@ -31,5 +31,15 @@ describe('회차 시간 — 자정 넘기기', () => {
   it('종료 기본값은 자정을 넘어 돈다', () => {
     expect(hmPlus('23:00', 60)).toBe('00:00');
     expect(hmPlus('14:00', 60)).toBe('15:00');
+  });
+});
+
+describe('수정 화면 시각 초기값 (2026-12-07)', () => {
+  it('정시로 내림 — 화면 표시와 저장 값이 같게', () => {
+    expect(floorToHour('09:30')).toBe('09:00');
+    expect(floorToHour('11:30')).toBe('11:00');
+    expect(floorToHour('17:00')).toBe('17:00');
+    expect(isOffHour('09:30')).toBe(true);
+    expect(isOffHour('09:00')).toBe(false);
   });
 });
