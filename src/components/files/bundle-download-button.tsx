@@ -27,14 +27,19 @@ const FAIL_LIST_NAME = 'PDF 변환 실패 목록.txt';
 export function BundleDownloadButton({
   scope,
   id,
+  ids,
+  disabled = false,
   mentorId,
   label,
   variant = 'outline',
   size = 'sm',
   className,
 }: {
-  scope: 'case' | 'mentor' | 'group';
+  scope: 'case' | 'mentor' | 'group' | 'cases';
+  /** cases 범위면 빈 문자열, 대신 ids */
   id: string;
+  ids?: string[];
+  disabled?: boolean;
   mentorId?: string | null;
   label: string;
   variant?: 'outline' | 'default' | 'secondary';
@@ -48,7 +53,7 @@ export function BundleDownloadButton({
   const run = async () => {
     setProgress({ done: 0, total: 0, hwpDone: 0, hwpTotal: 0 });
     try {
-      const qs = new URLSearchParams({ scope, id, ...(mentorId ? { mentor: mentorId } : {}) });
+      const qs = new URLSearchParams({ scope, id, ...(mentorId ? { mentor: mentorId } : {}), ...(ids && ids.length ? { ids: ids.join(',') } : {}) });
       const res = await fetch(`/api/files/report-bundle?${qs.toString()}`, { credentials: 'same-origin' });
       const body = (await res.json().catch(() => ({}))) as Partial<Manifest> & { error?: string };
       if (!res.ok || !body.files) {
@@ -135,7 +140,7 @@ export function BundleDownloadButton({
   };
 
   return (
-    <Button type="button" variant={variant} size="sm" onClick={run} disabled={busy} className={cn('gap-1', size === 'xs' && 'h-7 px-2 text-xs', className)}>
+    <Button type="button" variant={variant} size="sm" onClick={run} disabled={busy || disabled} className={cn('gap-1', size === 'xs' && 'h-7 px-2 text-xs', className)}>
       {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FolderDown className="h-3.5 w-3.5" />}
       {busy ? (progress.total ? `받는 중 ${progress.done}/${progress.total}${progress.hwpTotal ? ` · 한글→PDF ${progress.hwpDone}/${progress.hwpTotal}` : ''}` : '목록 준비 중…') : label}
     </Button>

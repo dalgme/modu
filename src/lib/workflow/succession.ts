@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { ROUND_SPECIFIC_PROFILE_RESET } from '@/lib/workflow/round-profile-reset';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { assignMentor, createCase } from '@/lib/workflow/cases';
 import { afterAssignmentConfirmed, autoMatchMentee } from '@/lib/matching/auto-match';
@@ -176,7 +177,7 @@ export async function succeedCases(input: SucceedCasesInput): Promise<{ ok: true
     if (prof) {
       const { case_id: _c, created_at: _ca, updated_at: _ua, ...rest } = prof;
       void _c; void _ca; void _ua;
-      const { error: profErr } = await admin.from('mentee_profiles').upsert({ ...rest, case_id: created.caseId, rank: null, preferred_mentor: null }, { onConflict: 'case_id' });
+      const { error: profErr } = await admin.from('mentee_profiles').upsert({ ...rest, case_id: created.caseId, ...ROUND_SPECIFIC_PROFILE_RESET, needs: [...ROUND_SPECIFIC_PROFILE_RESET.needs] }, { onConflict: 'case_id' });
       if (profErr) console.error('succession profile copy failed:', profErr.message);
     }
     // 팀원 복사

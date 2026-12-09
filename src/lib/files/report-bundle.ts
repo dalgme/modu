@@ -20,7 +20,11 @@ import { toPdfName } from '@/lib/files/report-bundle-shared';
  *  - group  (④) : "라운드명/멘토명/멘티명/" — 그 라운드(사업그룹)의 멘티 전부
  * 회차 보고서의 멘토 폴더 = 그 회차를 진행한 멘토(멘토 교체 시 나뉨). 관찰의견서 = 올린 멘토, 모르면 마지막 멘토.
  */
-export type BundleScope = 'case' | 'mentor' | 'group';
+/** cases = 화면에서 고른 여러 멘티(케이스) — 운영사·발주처만, `ids` 로 넘긴다 (2026-12-09) */
+export type BundleScope = 'case' | 'mentor' | 'group' | 'cases';
+
+/** 선택 멘티 묶음 최대 인원 */
+export const BUNDLE_MAX_CASES = 200;
 
 export interface BundleFile {
   path: string;
@@ -52,6 +56,8 @@ export async function buildReportBundle(input: {
   id: string;
   /** case 범위에서 특정 멘토 회차만 */
   mentorId?: string | null;
+  /** cases 범위의 케이스 id 목록 */
+  ids?: string[];
 }): Promise<{ ok: true; manifest: BundleManifest } | { ok: false; error: string }> {
   const admin = createAdminClient();
   const { data: program } = await admin.from('programs').select('name').eq('id', input.programId).maybeSingle();
@@ -64,6 +70,9 @@ export async function buildReportBundle(input: {
     const { data } = await admin.from('cases').select('id, owner_name, support_type_id, program_id').eq('id', input.id).maybeSingle();
     if (!data || data.program_id !== input.programId) return { ok: false, error: '케이스를 찾을 수 없습니다.' };
     cases = [data];
+  } else if (input.scope === 'cases') {
+    const ids = Array.from(new Set(input.ids ?? [])).slice(0, BUNDLE_MAX_CASES);
+    cases = (await fetchAllIn<CaseRow>(ids, (chunk, from, to) => admin.from('cases').select('id, owner_name, support_type_id, program_id').in('id', chunk).range(from, to))).filter((c) => c.program_id === input.programId);
   } else if (input.scope === 'mentor') {
     const [assigns, logs] = await Promise.all([
       admin.from('mentor_assignments').select('case_id').eq('mentor_id', input.id),
@@ -131,7 +140,7 @@ export async function buildReportBundle(input: {
   const dirFor = (c: CaseRow, mentorId: string) => {
     const m = clean(mentorName.get(mentorId), '멘토');
     const mentee = menteeFolder(c);
-    if (input.scope === 'case') return `${m}-${mentee}`;
+    if (input.scope === 'case' || input.scope === 'cases') return `${m}-${mentee}`;
     if (input.scope === 'mentor') return `${m}/${mentee}`;
     return `${clean(groupName, '라운드')}/${m}/${mentee}`;
   };
@@ -177,6 +186,8 @@ export async function buildReportBundle(input: {
   const zipBase =
     input.scope === 'case'
       ? `${input.mentorId ? `${clean(mentorName.get(input.mentorId), '멘토')}-` : lastMentor.get(c0.id) ? `${clean(mentorName.get(lastMentor.get(c0.id)!), '멘토')}-` : ''}${menteeFolder(c0)}_컨설팅보고서`
+      : input.scope === 'cases'
+        ? `${clean(program.name, '행사')}_선택멘티${cases.length}명_컨설팅보고서`
       : input.scope === 'mentor'
         ? `${clean(mentorName.get(input.id), '멘토')}_담당멘티_컨설팅보고서`
         : `${clean(program.name, '행사')}_${clean(groupName, '라운드')}_컨설팅보고서`;

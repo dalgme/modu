@@ -165,7 +165,7 @@ function Row({ r, canReview, canManage }: { r: ReviewQueueItem; canReview: boole
   return (
     <tr className={`border-b align-top last:border-0 ${overdue && r.status === 'closure_requested' ? 'bg-amber-50/30 dark:bg-amber-950/10' : ''}`}>
       <td className="px-3 py-2">
-        <Link href={`/nextlab/cases/${r.caseId}#review`} className="font-medium hover:underline">{menteeLabel(r.ownerName, r.businessName)}</Link>
+        <Link href={`/nextlab/review/${r.caseId}`} className="font-medium hover:underline">{menteeLabel(r.ownerName, r.businessName)}</Link>
         <p className="text-xs text-muted-foreground md:hidden">{r.groupName}{r.mentorName ? ` · ${r.mentorName}` : ''}</p>
         {r.revisionComment && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">보완 사유: {r.revisionComment}</p>}
       </td>
@@ -193,7 +193,7 @@ function Row({ r, canReview, canManage }: { r: ReviewQueueItem; canReview: boole
       </td>
       <td className="px-3 py-2 text-right">
         <div className="flex flex-col items-end gap-1">
-          <Link href={`/nextlab/cases/${r.caseId}#review`} className="inline-flex h-8 items-center rounded-md border bg-background px-2.5 text-xs font-semibold hover:bg-accent">
+          <Link href={`/nextlab/review/${r.caseId}`} className="inline-flex h-8 items-center rounded-md border bg-background px-2.5 text-xs font-semibold hover:bg-accent">
             {canReview ? (r.status === 'revision_requested' ? '상세 보기' : '검수하기') : '상세 보기'}
           </Link>
           {r.extension && canManage && (

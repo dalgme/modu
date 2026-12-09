@@ -1,5 +1,6 @@
 'use server';
 
+import { ROUND_SPECIFIC_PROFILE_RESET } from '@/lib/workflow/round-profile-reset';
 import { revalidatePath } from 'next/cache';
 
 import { realRoleOrNull } from '@/lib/auth/guards';
@@ -206,7 +207,7 @@ export async function addMenteeRoundAction(userId: string, groupId: string): Pro
     if (prof) {
       const { case_id: _c, created_at: _cr, updated_at: _u, ...rest } = prof;
       void _c; void _cr; void _u;
-      const { error } = await admin.from('mentee_profiles').upsert({ ...rest, case_id: created.caseId, rank: null, preferred_mentor: null }, { onConflict: 'case_id' });
+      const { error } = await admin.from('mentee_profiles').upsert({ ...rest, case_id: created.caseId, ...ROUND_SPECIFIC_PROFILE_RESET, needs: [...ROUND_SPECIFIC_PROFILE_RESET.needs] }, { onConflict: 'case_id' });
       if (error) console.error('mentee round profile copy failed:', error.message);
     }
   }

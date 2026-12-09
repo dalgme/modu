@@ -1,13 +1,13 @@
 import type { ReportFilesData } from '@/lib/data/report-files';
-import { FileActions } from '@/components/files/file-preview';
 import { BundleDownloadButton } from '@/components/files/bundle-download-button';
 import { RoundPackageButton } from '@/components/files/round-package-button';
 import { ObservationBundleButton } from '@/components/files/observation-bundle-button';
-import { MergedReportBulkButton, MergedReportButton } from '@/components/files/merged-report-button';
+import { MergedReportBulkButton } from '@/components/files/merged-report-button';
 import { mergedProps } from '@/components/files/merged-report-section';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ObservationMissingPanel } from '@/components/reports/observation-missing-panel';
+import { ReportFilesMenteeTable } from '@/components/reports/report-files-mentee-table';
 
 /**
  * 리포트 [보고서 파일] 탭 (2026-09-30) — 업로드된 회차 보고서·관찰의견서를 받는 4가지 방법.
@@ -207,63 +207,23 @@ export function ReportFilesPanel({ data, canSms = false, groupId = null, caseHre
       </Card>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">① 회차별 파일 · ② 멘토-멘티 ZIP · 멘티별 합본 PDF</CardTitle></CardHeader>
-        <CardContent className="overflow-x-auto">
-          {data.rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">등록된 멘티가 없습니다.</p>
-          ) : (
-            <table className="w-full min-w-[900px] text-sm">
-              <thead className="text-left text-xs text-muted-foreground">
-                <tr><th className="py-1.5">멘티</th><th>멘토</th><th>회차 보고서</th><th>관찰의견서</th><th>합본 PDF</th><th className="text-right">②</th></tr>
-              </thead>
-              <tbody>
-                {data.rows.map((r) => {
-                  const files = r.rounds.filter((x) => x.docId).length + (r.observation ? 1 : 0);
-                  return (
-                    <tr key={r.caseId} className="border-t align-top">
-                      <td className="py-2">
-                        <p className="font-medium">{r.menteeName}</p>
-                        <p className="text-[11px] text-muted-foreground">{r.groupName}</p>
-                      </td>
-                      <td className="py-2 text-sm">{r.mentorName ?? <span className="text-muted-foreground">미배정</span>}</td>
-                      <td className="py-2">
-                        <div className="flex flex-col gap-1">
-                          {Array.from({ length: Math.max(r.requiredRounds, r.rounds.length) }, (_, i) => i + 1).map((no) => {
-                            const rd = r.rounds.find((x) => x.roundNo === no);
-                            return (
-                              <div key={no} className="flex flex-wrap items-center gap-1.5 text-xs">
-                                <span className="w-10 shrink-0 font-semibold">{no}회차</span>
-                                {rd?.docId && rd.fileName ? (
-                                  <>
-                                    <span className="max-w-[220px] truncate text-muted-foreground" title={rd.fileName}>{rd.fileName}</span>
-                                    <FileActions docId={rd.docId} name={rd.fileName} />
-                                  </>
-                                ) : (
-                                  <span className="text-muted-foreground">{rd ? '보고서 대기' : '미등록'}</span>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </td>
-                      <td className="py-2">
-                        {r.observation ? (
-                          <div className="flex flex-col gap-1 text-xs">
-                            <span className="max-w-[200px] truncate text-muted-foreground" title={r.observation.name}>{r.observation.name}</span>
-                            <FileActions docId={r.observation.docId} name={r.observation.name} />
-                          </div>
-                        ) : (
-                          <span className="text-xs text-muted-foreground">미제출</span>
-                        )}
-                      </td>
-                      <td className="py-2"><MergedReportButton caseId={r.caseId} status={mergedProps(r.merged)} compact={false} /></td>
-                      <td className="py-2 text-right">{files > 0 ? <BundleDownloadButton scope="case" id={r.caseId} label="ZIP" size="xs" /> : null}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
+        <CardHeader>
+          <CardTitle className="text-base">① 회차별 파일 · ② 멘토-멘티 ZIP · 멘티별 합본 PDF</CardTitle>
+          <p className="text-xs text-muted-foreground">멘티·멘토 이름으로 찾아 체크하면 고른 멘티의 회차 보고서·관찰의견서만 ZIP 으로 받을 수 있습니다(한글 파일은 PDF 로 변환, 폴더 ‘멘토명-멘티명’).</p>
+        </CardHeader>
+        <CardContent>
+          <ReportFilesMenteeTable
+            rows={data.rows.map((r) => ({
+              caseId: r.caseId,
+              menteeName: r.menteeName,
+              groupName: r.groupName,
+              mentorName: r.mentorName,
+              requiredRounds: r.requiredRounds,
+              rounds: r.rounds.map((x) => ({ roundNo: x.roundNo, docId: x.docId, fileName: x.fileName })),
+              observation: r.observation,
+              merged: mergedProps(r.merged),
+            }))}
+          />
         </CardContent>
       </Card>
     </div>
