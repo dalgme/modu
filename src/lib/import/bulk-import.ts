@@ -11,6 +11,7 @@ import { runProgramAutoMatch } from '@/lib/matching/auto-match';
 import { STAFF_GRADES, GRADE_LABELS, type StaffGrade } from '@/lib/auth/capabilities';
 import { fetchAll, fetchAllIn } from '@/lib/supabase/paginate';
 import { listTags } from '@/lib/settings/data';
+import { splitList, normalizeValue } from '@/lib/import/split-values';
 
 /**
  * 멘토/멘티 엑셀 일괄 등록 (운영사) — 컬럼 재정의 2026-09-22 (P23), 견고화 2026-09-24 (P31).
@@ -241,7 +242,7 @@ export function buildTemplate(kind: ImportKind): Buffer {
     ...(kind === 'mentor' ? [[`· 분야: 콤마(,)로 구분, 최대 ${MAX_MENTOR_FIELDS}개. 예) 마케팅, 재무, 투자유치. 운영 설정의 태그 사전에 없는 값은 경고로 표시됩니다.`]] : []),
     ...(kind === 'mentee'
       ? [
-          [`· 희망분야: 콤마(,)로 구분, 최대 ${MAX_MENTEE_NEEDS}개.`],
+          [`· 희망분야: 콤마(,)로 구분, 최대 ${MAX_MENTEE_NEEDS}개. 운영 설정 태그 사전에 있는 값(예: 로컬/라이프스타일/뷰티/패션)은 슬래시가 있어도 한 항목으로 봅니다.`],
           ['· 닉네임은 팀명·활동명입니다. 화면의 "이름/소속" 표기에 사용됩니다(비우면 이름).'],
           ['· 재배치 희망여부: 재배치(배정)를 희망하는 멘토 이름을 적습니다. 비우면 희망 없음. 등록된 멘토가 아니면 경고로 표시됩니다.'],
           ['· [기존 정보 갱신] 모드로 올리면 같은 그룹의 기존 멘티(휴대폰/이메일 또는 고유번호로 식별)의 값이 있는 셀만 덮어씁니다.'],
@@ -255,13 +256,8 @@ export function buildTemplate(kind: ImportKind): Buffer {
   return Buffer.from(XLSX.write(wb, { type: 'buffer', bookType: 'xlsx' }) as ArrayBuffer);
 }
 
-/** 복수 값 분리 — 콤마·세미콜론·전각 콤마·가운뎃점·슬래시 (P31) */
-export const splitList = (v: string) =>
-  (v ?? '')
-    .normalize('NFKC')
-    .split(/[;,，、/·]/)
-    .map((s) => s.trim())
-    .filter(Boolean);
+/** 복수 값 분리 — 규칙은 split-values.ts (P93: 괄호 안·사전 등록 값의 슬래시는 나누지 않음) */
+export { splitList } from '@/lib/import/split-values';
 
 /** 등급 셀 해석 — 코드·한글 라벨 모두 (P31) */
 export function parseGradeCell(raw: string): StaffGrade | null {
@@ -341,7 +337,7 @@ async function lookupAccounts(phones: string[], emails: string[]): Promise<{ byP
 async function loadTagDictionary(programId: string): Promise<Record<'권역' | '유형' | '분야' | '희망분야', Set<string> | null>> {
   const tags = await listTags(programId).catch(() => []);
   const by = (cats: string[]) => {
-    const set = new Set(tags.filter((t) => cats.includes(t.category)).map((t) => t.label.normalize('NFKC').trim()));
+    const set = new Set(tags.filter((t) => cats.includes(t.category)).map((t) => normalizeValue(t.label)));
     return set.size ? set : null;
   };
   return { 권역: by(['region']), 유형: by(['stage', 'custom']), 분야: by(['expertise']), 희망분야: by(['need', 'expertise']) };
@@ -441,8 +437,8 @@ export async function previewImport(
     if (!name) errors.push('이름 누락');
     if (!phoneDigits) errors.push(values['휴대폰'] ? `휴대폰 형식(${values['휴대폰']}) — 01X 로 시작하는 10~11자리` : '휴대폰 누락');
     if (email && !EMAIL_RE.test(email)) errors.push('이메일 형식');
-    if (kind === 'mentor' && splitList(values['분야'] ?? '').length > MAX_MENTOR_FIELDS) errors.push(`분야는 최대 ${MAX_MENTOR_FIELDS}개`);
-    if (kind === 'mentee' && splitList(values['희망분야'] ?? '').length > MAX_MENTEE_NEEDS) errors.push(`희망분야는 최대 ${MAX_MENTEE_NEEDS}개`);
+    if (kind === 'mentor' && splitList(values['분야'] ?? '', tagDict?.분야).length > MAX_MENTOR_FIELDS) errors.push(`분야는 최대 ${MAX_MENTOR_FIELDS}개`);
+    if (kind === 'mentee' && splitList(values['희망분야'] ?? '', tagDict?.희망분야).length > MAX_MENTEE_NEEDS) errors.push(`희망분야는 최대 ${MAX_MENTEE_NEEDS}개`);
     if (phoneDigits) {
       const prev = seenPhone.get(phoneDigits);
       if (prev) errors.push(`파일 안 휴대폰 중복 (${prev}행)`);
@@ -470,7 +466,7 @@ export async function previewImport(
         const dict = tagDict[col];
         const raw = values[col] ?? '';
         if (!dict || !raw) return;
-        const vals = multi ? splitList(raw) : [raw.normalize('NFKC').trim()];
+        const vals = multi ? splitList(raw, dict) : [normalizeValue(raw)];
         const unknown = vals.filter((v) => !dict.has(v));
         if (unknown.length) warnings.push(`${col} 사전에 없는 값: ${unknown.join(', ')}`);
       };
@@ -542,7 +538,7 @@ export async function previewImport(
         diff('권역', values['권역'] ?? '', p?.region);
         diff('유형', values['유형'] ?? '', p?.mentee_type);
         diff('아이디어', values['아이디어'] ?? '', target.item);
-        diff('희망분야', splitList(values['희망분야'] ?? '').join(', '), (p?.needs ?? []).join(', '));
+        diff('희망분야', splitList(values['희망분야'] ?? '', tagDict?.희망분야).join(', '), (p?.needs ?? []).join(', '));
         diff('희망 멘토', values['재배치 희망여부(멘토 이름)'] ?? '', p?.preferred_mentor);
         diff('비고', values['비고'] ?? '', p?.note);
         if (changes.length === 0) warnings.push('바뀌는 값이 없습니다');
@@ -638,6 +634,9 @@ export async function commitImport(programId: string, kind: ImportKind, rows: Im
     result.reactivated += 1;
   };
 
+  // 사전 등록 값(예: '로컬/라이프스타일/뷰티/패션')은 슬래시로 나누지 않는다 — 미리보기와 같은 규칙
+  const commitDict = kind === 'mentee' || kind === 'mentor' ? await loadTagDictionary(programId) : null;
+
   for (const row of rows) {
     if (row.errors.length > 0) continue;
     const v = row.values;
@@ -686,8 +685,8 @@ export async function commitImport(programId: string, kind: ImportKind, rows: Im
         if (row.existingUserId) {
           // 기존 계정: 값이 있는 셀만 반영 (빈 셀로 기존 프로필을 지우지 않는다)
           const profilePatch: { expertise?: string[]; regions?: string[]; mentor_institution?: string; note?: string } = {};
-          const expertise = splitList(v['분야'] ?? '').slice(0, MAX_MENTOR_FIELDS);
-          const regions = splitList(v['권역'] ?? '');
+          const expertise = splitList(v['분야'] ?? '', commitDict?.분야).slice(0, MAX_MENTOR_FIELDS);
+          const regions = splitList(v['권역'] ?? '', commitDict?.권역);
           if (expertise.length) profilePatch.expertise = expertise;
           if (regions.length) profilePatch.regions = regions;
           if (v['소속멘토기관']) profilePatch.mentor_institution = v['소속멘토기관'];
@@ -703,8 +702,8 @@ export async function commitImport(programId: string, kind: ImportKind, rows: Im
             {
               program_id: programId,
               user_id: userId,
-              expertise: splitList(v['분야'] ?? '').slice(0, MAX_MENTOR_FIELDS),
-              regions: splitList(v['권역'] ?? ''),
+              expertise: splitList(v['분야'] ?? '', commitDict?.분야).slice(0, MAX_MENTOR_FIELDS),
+              regions: splitList(v['권역'] ?? '', commitDict?.권역),
               mentor_institution: v['소속멘토기관'] || null,
               note: v['비고'] || null,
             },
@@ -768,7 +767,7 @@ export async function commitImport(programId: string, kind: ImportKind, rows: Im
         if (v['고유번호']) profilePatch.external_no = v['고유번호'];
         if (v['권역']) profilePatch.region = v['권역'];
         if (v['유형']) profilePatch.mentee_type = v['유형'];
-        const needs = splitList(v['희망분야'] ?? '').slice(0, MAX_MENTEE_NEEDS);
+        const needs = splitList(v['희망분야'] ?? '', commitDict?.희망분야).slice(0, MAX_MENTEE_NEEDS);
         if (needs.length) profilePatch.needs = needs;
         if (v['재배치 희망여부(멘토 이름)']) profilePatch.preferred_mentor = v['재배치 희망여부(멘토 이름)'];
         if (v['비고']) profilePatch.note = v['비고'];
@@ -812,7 +811,7 @@ export async function commitImport(programId: string, kind: ImportKind, rows: Im
             external_no: v['고유번호'] || null,
             region: v['권역'] || null,
             mentee_type: v['유형'] || null,
-            needs: splitList(v['희망분야'] ?? '').slice(0, MAX_MENTEE_NEEDS),
+            needs: splitList(v['희망분야'] ?? '', commitDict?.희망분야).slice(0, MAX_MENTEE_NEEDS),
             preferred_mentor: v['재배치 희망여부(멘토 이름)'] || null,
             note: v['비고'] || null,
           },
