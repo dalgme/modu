@@ -30,7 +30,7 @@ const STATUS_LABEL: Record<ImportResultRow['status'], string> = { created: '신�
  *  마지막 미리보기·결과는 sessionStorage(종류별)에 남겨 새로고침·탭 전환에도 유지된다 (P31). */
 const COLUMN_HELP: Record<ImportKind, { cols: string; note: string }> = {
   mentee: { cols: '이름 · 닉네임 · 고유번호 · 휴대폰 · 이메일 · 권역 · 유형 · 아이디어 · 희망분야(콤마, 최대 6) · 재배치 희망여부(멘토 이름) · 비고', note: '이름·휴대폰은 필수(휴대폰 = 로그인 아이디·임시 비밀번호), 이메일이 없으면 자동 생성됩니다. 사업그룹은 컬럼이 아니라 아래에서 선택합니다.' },
-  mentor: { cols: '이름 · 소속 · 휴대폰 · 이메일 · 분야(콤마, 최대 10) · 직위 · 소속멘토기관 · 권역 · 비고', note: '이름·휴대폰 필수. 그룹을 고르지 않으면 모든 그룹에서 배정 후보가 됩니다(권장).' },
+  mentor: { cols: '이름 · 소속 · 휴대폰 · 이메일 · 분야(콤마, 최대 10) · 직위 · 소속멘토기관 · 권역 · 비고 · 라운드(콤마로 여러 개)', note: "이름·휴대폰 필수. '라운드' 칸에 적은 라운드(예: 2기 2라운드)로 멘토가 지정되고, 위에서 고른 그룹도 함께 지정됩니다. 이미 등록된 멘토는 휴대폰만 맞으면 라운드 지정만 더해집니다. 둘 다 비우면 모든 라운드에서 배정 후보가 됩니다. 지정이 끝나면 그 멘토를 희망한 멘티는 자동 매칭됩니다." },
   nextlab: { cols: '이름 · 이메일 · 휴대폰 · 소속 · 직위 · 등급(운영사: pl/pm/deputy_pm/observer 또는 한글) · 담당역할(운영사) · 비고', note: '이름·휴대폰 필수, 이메일이 없으면 자동 생성.' },
   institution: { cols: '이름 · 이메일 · 휴대폰 · 소속 · 직위 · (등급·담당역할은 비움) · 비고', note: '이름·휴대폰 필수, 이메일이 없으면 자동 생성.' },
 };
@@ -158,7 +158,7 @@ export function BulkImportPanel({ groups, fixedKind, defaultGroupId }: { groups:
           `신규 계정 발급 ${preview.counts.new}명`,
           `기존 계정 연결 ${preview.counts.linked}명`,
           `재소속 ${allowReactivate ? preview.counts.reactivate : 0}명${!allowReactivate && preview.counts.reactivate ? ` (소속 해제 ${preview.counts.reactivate}명은 건너뜀)` : ''}`,
-          ...(kind === 'mentor' && groupId ? [`그룹 전용화 ${preview.counts.groupExclusive}명 (지정 없음 → 이 그룹 전용)`] : []),
+          ...(kind === 'mentor' && preview.counts.groupExclusive > 0 ? [`그룹 전용화 ${preview.counts.groupExclusive}명 (지정 없음 → 지정한 라운드 전용)`] : []),
           ...(preview.counts.suspect ? [`동일인 의심 ${preview.counts.suspect}행 → ${allowSuspect ? '등록' : '건너뜀'}`] : []),
           `오류 ${preview.errorCount}행 건너뜀`,
         ];
@@ -189,9 +189,11 @@ export function BulkImportPanel({ groups, fixedKind, defaultGroupId }: { groups:
       setProgress({ done: Math.min(i + CHUNK, valid.length), total: valid.length });
       setResult(merged);
     }
-    if ((kind === 'mentee' || kind === 'mentor') && preview.mode === 'create' && merged) {
+    // 등록·갱신 모두 끝나면 자동 매칭 1회 — 갱신 모드로 희망 멘토를 올린 경우도 매칭돼야 한다 (P94)
+    if ((kind === 'mentee' || kind === 'mentor') && merged) {
       try {
-        await finishImportAction(kind);
+        const fin = await finishImportAction(kind);
+        if (fin.ok) merged = { ...merged, autoAssigned: fin.autoAssigned };
       } catch {
         /* 자동 매칭 실패는 등록 결과에 영향 없음 */
       }
@@ -202,7 +204,10 @@ export function BulkImportPanel({ groups, fixedKind, defaultGroupId }: { groups:
       setResult(merged);
       setPreview(null);
       if (fileRef.current) fileRef.current.value = '';
-      toast({ title: `등록 완료: 신규 ${merged.created} · 기존 연결 ${merged.linked}${merged.updated ? ` · 갱신 ${merged.updated}` : ''} · 실패 ${merged.failed.length}${merged.skipped.length ? ` · 건너뜀 ${merged.skipped.length}` : ''}` });
+      toast({
+        title: `등록 완료: 신규 ${merged.created} · 기존 연결 ${merged.linked}${merged.updated ? ` · 갱신 ${merged.updated}` : ''} · 실패 ${merged.failed.length}${merged.skipped.length ? ` · 건너뜀 ${merged.skipped.length}` : ''}`,
+        description: merged.autoAssigned ? `희망 멘토 자동 매칭 ${merged.autoAssigned}건 확정` : undefined,
+      });
     }
     if (aborted) toast({ title: `등록이 중단되었습니다: ${aborted}`, description: merged ? '이미 등록된 행은 결과에 표시됩니다. 나머지 행은 파일에서 지우고 다시 올리세요.' : undefined, variant: 'destructive' });
   };
@@ -330,7 +335,7 @@ export function BulkImportPanel({ groups, fixedKind, defaultGroupId }: { groups:
           {preview.headers && preview.headers.ignored.length > 0 && (
             <p className="flex items-start gap-1 rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground"><Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />{preview.headers.headerLine}행을 헤더로 인식. 무시한 헤더: {preview.headers.ignored.join(', ')}</p>
           )}
-          {(preview.counts.reactivate > 0 || preview.counts.suspect > 0 || (kind === 'mentor' && groupId && preview.counts.groupExclusive > 0)) && (
+          {(preview.counts.reactivate > 0 || preview.counts.suspect > 0 || (kind === 'mentor' && preview.counts.groupExclusive > 0)) && (
             <div className="flex flex-col gap-1.5 rounded-lg border border-amber-300 bg-amber-50/60 px-3 py-2 text-xs dark:border-amber-800 dark:bg-amber-950/30">
               {preview.counts.reactivate > 0 && (
                 <label className="flex items-center gap-2">
@@ -344,8 +349,8 @@ export function BulkImportPanel({ groups, fixedKind, defaultGroupId }: { groups:
                   <span><b>동일인 의심 행도 등록</b> — 같은 그룹에 같은 이름의 멘티가 있는 {preview.counts.suspect}행. 정말 다른 사람일 때만 켜세요(같은 사람이면 [기존 정보 갱신] 모드).</span>
                 </label>
               )}
-              {kind === 'mentor' && groupId && preview.counts.groupExclusive > 0 && (
-                <p className="flex items-start gap-1"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" /> 지정 없음 → 그룹 전용으로 바뀌는 멘토 {preview.counts.groupExclusive}명. 모든 그룹에서 후보로 두려면 사업그룹을 &ldquo;미지정&rdquo;으로 바꾼 뒤 다시 검증하세요.</p>
+              {kind === 'mentor' && preview.counts.groupExclusive > 0 && (
+                <p className="flex items-start gap-1"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" /> 지정 없음 → 그룹 전용으로 바뀌는 멘토 {preview.counts.groupExclusive}명. 모든 그룹에서 후보로 두려면 사업그룹을 &ldquo;미지정&rdquo;으로 바꾸고 파일의 라운드 칸을 비운 뒤 다시 검증하세요.</p>
               )}
             </div>
           )}
@@ -406,7 +411,7 @@ export function BulkImportPanel({ groups, fixedKind, defaultGroupId }: { groups:
         <section className="flex flex-col gap-3 rounded-xl border border-emerald-300 bg-emerald-50/40 p-4 dark:border-emerald-800 dark:bg-emerald-950/20">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold">
-              등록 결과 — 신규 {result.created} · 기존 연결 {result.linked}{result.updated ? ` · 갱신 ${result.updated}` : ''}{result.reactivated ? ` · 재소속 ${result.reactivated}` : ''} · 실패 {result.failed.length}{result.skipped.length ? ` · 건너뜀 ${result.skipped.length}` : ''}
+              등록 결과 — 신규 {result.created} · 기존 연결 {result.linked}{result.updated ? ` · 갱신 ${result.updated}` : ''}{result.reactivated ? ` · 재소속 ${result.reactivated}` : ''} · 실패 {result.failed.length}{result.skipped.length ? ` · 건너뜀 ${result.skipped.length}` : ''}{result.autoAssigned ? ` · 희망 멘토 자동 매칭 ${result.autoAssigned}` : ''}
             </p>
             <Button type="button" variant="outline" size="sm" className="gap-1" onClick={downloadResult}>
               <FileSpreadsheet className="h-4 w-4" /> 등록 결과 엑셀

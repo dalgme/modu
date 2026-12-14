@@ -18,6 +18,7 @@ import { hiddenMatchingGroupIds, isGroupMatchingPublished } from '@/lib/matching
  *     그 라운드에서 **후보 자격**(그룹 지정 규칙 + 정원 미달)이면 → 즉시 자동 배정 확정.
  *  2) 아니면 → 희망분야 1~6순위를 순서대로 멘토의 '분야'와 대조해 후보 자격이 있는 멘토를
  *     최대 3명 자동 추천(확정은 담당자 클릭). 배정을 하나도 받지 않은 멘토가 먼저, 그다음 정원 미달 멘토.
+ *     멘티는 신규·[기존 갱신] 업로드 모두, 멘토는 라운드 지정(칩·일괄·엑셀 '라운드' 칸) 때도 같은 규칙으로 확정한다(P94).
  *  3) 어떤 멘토가 배정 확정되면 다른 멘티의 추천 목록을 같은 규칙으로 다시 채운다.
  *  4) 등록된 멘티 전원이 배정되면 매칭된 멘토에게만 로그인 안내 문자를 1회 발송.
  * 부하(활성 배정 수)·정원(support_types.max_mentees_per_mentor)·그룹 지정은 전부 **라운드 단위**다.
@@ -206,6 +207,8 @@ export async function rebuildAutoRecommendations(caseId: string, actorId: string
 
 export interface AutoMatchOutcome {
   assigned: boolean;
+  /** 확정된 배정 수 (멘토 기준 실행 시, P94) */
+  assignedCount?: number;
   mentorName?: string;
   recommended: number;
 }
@@ -233,13 +236,14 @@ export async function autoMatchMentee(caseId: string, actorId: string): Promise<
 }
 
 /** 멘토 등록(개별) 직후 — 이 멘토를 재배치 희망으로 지정한 대기 멘티가 있으면 자격이 되는 라운드마다 순서대로 확정, 나머지 추천 재계산 */
-export async function autoMatchNewMentor(programId: string, mentorId: string, actorId: string): Promise<AutoMatchOutcome> {
+export async function autoMatchNewMentor(programId: string, mentorId: string, actorId: string, reason = '멘토 등록 시 재배치 희망 대기 멘티 자동 확정'): Promise<AutoMatchOutcome> {
   const admin = createAdminClient();
   const pool = await loadMentorPool(programId);
   const me = pool.mentors.find((m) => m.id === mentorId);
   if (!me) return { assigned: false, recommended: 0 };
 
   let assigned = false;
+  let assignedCount = 0;
   const assignedGroups = new Set<string>();
   if (uniqueByName(pool, me.name.trim())) {
     const { data: waiting } = await admin
@@ -251,15 +255,16 @@ export async function autoMatchNewMentor(programId: string, mentorId: string, ac
       .order('created_at');
     for (const w of waiting ?? []) {
       if (!eligible(pool, me, w.support_type_id)) continue;
-      if (await confirmAuto(pool, w.id, w.support_type_id, programId, me, actorId, '멘토 등록 시 재배치 희망 대기 멘티 자동 확정')) {
+      if (await confirmAuto(pool, w.id, w.support_type_id, programId, me, actorId, reason)) {
         assigned = true;
+        assignedCount += 1;
         assignedGroups.add(w.support_type_id);
       }
     }
   }
   await rebalanceAllOpenRecommendations(programId, actorId, pool);
   for (const gid of Array.from(assignedGroups)) await notifyMentorsIfAllMatched(programId, gid);
-  return { assigned, recommended: 0 };
+  return { assigned, assignedCount, recommended: 0 };
 }
 
 /** 미배정(등록·재배정 대기) 케이스 전체의 자동 추천 일괄 재계산 — 프로필 일괄 로드 + 삭제·삽입 각 1회 */

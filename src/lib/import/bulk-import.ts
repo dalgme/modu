@@ -12,18 +12,19 @@ import { STAFF_GRADES, GRADE_LABELS, type StaffGrade } from '@/lib/auth/capabili
 import { fetchAll, fetchAllIn } from '@/lib/supabase/paginate';
 import { listTags } from '@/lib/settings/data';
 import { splitList, normalizeValue } from '@/lib/import/split-values';
+import { resolveRoundCell, type RoundGroup } from '@/lib/import/round-column';
 
 /**
  * 멘토/멘티 엑셀 일괄 등록 (운영사) — 컬럼 재정의 2026-09-22 (P23), 견고화 2026-09-24 (P31).
  * 헤더는 첫 5행 안에서 자동 탐지하고, 별칭·공백·괄호 차이를 흡수한다. 미리보기(검증) → 확정(생성) 2단계.
- * 사업그룹은 컬럼이 아니라 업로드 화면에서 선택한다(멘티 필수, 멘토 선택).
+ * 사업그룹은 업로드 화면에서 선택한다(멘티 필수, 멘토 선택). 멘토는 행마다 '라운드' 칸으로도 지정할 수 있다(P94 — 화면 선택과 합집합).
  * 멘티는 [신규 등록] 외에 [기존 정보 갱신(update)] 모드가 있다 — 같은 그룹의 기존 케이스를 찾아 값이 있는 셀만 덮어쓴다.
  */
 export type ImportKind = 'mentor' | 'mentee' | 'nextlab' | 'institution';
 export type ImportMode = 'create' | 'update';
 
-/** 멘토: 분야는 콤마(,)로 구분해 최대 10개 */
-export const MENTOR_COLUMNS = ['이름', '소속', '휴대폰', '이메일', '분야', '직위', '소속멘토기관', '권역', '비고'] as const;
+/** 멘토: 분야는 콤마(,)로 구분해 최대 10개, 라운드는 지정할 라운드(콤마로 여러 개, P94) */
+export const MENTOR_COLUMNS = ['이름', '소속', '휴대폰', '이메일', '분야', '직위', '소속멘토기관', '권역', '비고', '라운드'] as const;
 /** 멘티: 희망분야는 콤마(,)로 구분해 최대 6개, 재배치 희망은 희망 멘토 이름 */
 export const MENTEE_COLUMNS = ['이름', '닉네임', '고유번호', '휴대폰', '이메일', '권역', '유형', '아이디어', '희망분야', '재배치 희망여부(멘토 이름)', '비고'] as const;
 /** 운영사·발주처 담당자 공용 컬럼 (등급은 운영사만 해석) */
@@ -76,13 +77,14 @@ const HEADER_ALIASES: Record<string, string> = {
   직책: '직위', position: '직위',
   회사: '소속', 기업명: '소속', 소속기업: '소속', 부서: '소속', organization: '소속',
   멘토기관: '소속멘토기관', 소속기관: '소속멘토기관', 멘토소속기관: '소속멘토기관',
+  라운드정보: '라운드', 지정라운드: '라운드', 사업그룹: '라운드', 그룹: '라운드', 그룹코드: '라운드', round: '라운드',
   메모: '비고', 참고: '비고', note: '비고', 비고메모: '비고',
   등급: '등급(운영사)', 등급운영사: '등급(운영사)', 운영사등급: '등급(운영사)', grade: '등급(운영사)',
   담당역할: '담당역할(운영사)', 담당역할운영사: '담당역할(운영사)', 역할: '담당역할(운영사)', duty: '담당역할(운영사)',
 };
 
 /** 명시적으로 무시하는 헤더(내보내기 전용 컬럼·폐지된 그룹 컬럼) — 안내에는 '무시'로 표시 */
-const IGNORED_HEADERS = new Set(['사업그룹', '그룹', '그룹코드', '라운드', '라운드정보', '순위', '계정상태', '진행상태', '회차', '담당멘토', '담당멘티', '배정상태', '이행회차', '서명', '이력서', '통장사본', '신분증사본', '멘토확인', '매칭일자', '방식', '만족도', '소속해제일', '가입일', '구분', '멘티순위'].map(normalizeHeader));
+const IGNORED_HEADERS = new Set(['사업그룹', '그룹', '그룹코드', '라운드', '라운드정보', '순위', '계정상태', '진행상태', '회차', '담당멘토', '담당멘티', '배정상태', '이행회차', '서명', '이력서', '통장사본', '신분증사본', '멘토확인', '매칭일자', '방식', '만족도', '소속해제일', '가입일', '구분', '멘티순위', '그룹 지정'].map(normalizeHeader));
 
 /** 정규화된 헤더 → 표준 컬럼 (해당 종류의 컬럼만) */
 function resolveHeader(raw: unknown, kind: ImportKind): string | null {
@@ -205,7 +207,7 @@ export function buildTemplate(kind: ImportKind): Buffer {
   const columns = [...columnsOf(kind)];
   const example =
     kind === 'mentor'
-      ? ['홍길동', '○○컨설팅', '010-1234-5678', 'mentor@example.com', '마케팅, 재무, 투자유치', '대표', '○○멘토단', '세종', '비고 메모']
+      ? ['홍길동', '○○컨설팅', '010-1234-5678', 'mentor@example.com', '마케팅, 재무, 투자유치', '대표', '○○멘토단', '세종', '비고 메모', '2기 2라운드']
       : kind === 'mentee'
         ? ['김멘티', '팀모두', 'M-001', '010-9876-5432', 'mentee@example.com', '세종', '예비창업', '앱 서비스', '사업계획서, 마케팅', '', '비고 메모']
         : ['박담당', 'staff@example.com', '010-5555-1234', kind === 'nextlab' ? '운영사' : '발주기관', '주임', kind === 'nextlab' ? 'pm' : '', kind === 'nextlab' ? '정산 담당' : '', '비고 메모'];
@@ -216,6 +218,7 @@ export function buildTemplate(kind: ImportKind): Buffer {
     if (c === '분야') return `콤마 구분, 최대 ${MAX_MENTOR_FIELDS}개`;
     if (c === '희망분야') return `콤마 구분, 최대 ${MAX_MENTEE_NEEDS}개`;
     if (c === '재배치 희망여부(멘토 이름)') return '희망 멘토 이름 (선택)';
+    if (c === '라운드') return '선택 · 지정할 라운드, 콤마로 여러 개 (예: 2기 2라운드)';
     if (c === '등급(운영사)') return 'pl / pm / deputy_pm / observer 또는 한글 라벨';
     if (c === '고유번호') return '선택 · 재업로드·갱신 시 식별에 사용';
     return '';
@@ -236,7 +239,10 @@ export function buildTemplate(kind: ImportKind): Buffer {
     ['안내'],
     ['· 1행 헤더는 수정하지 마세요. 2행(안내)·3행(예시)은 지우고 입력하세요. 헤더는 공백·괄호가 달라도 인식하며 "성명/핸드폰/연락처/메일" 같은 별칭도 인식합니다.'],
     ['· 휴대폰은 필수(로그인 아이디·임시 비밀번호). 숫자만 적어도 됩니다(앞자리 0 이 지워져도 복원). 이메일이 없으면 자동 생성됩니다.'],
-    ['· 사업그룹은 파일이 아니라 업로드 화면에서 선택합니다. (멘티는 필수)'],
+    ['· 사업그룹은 업로드 화면에서 선택합니다. (멘티는 필수)'],
+    ...(kind === 'mentor'
+      ? [['· 라운드: 멘토를 지정할 라운드를 적습니다. 콤마로 여러 개 가능(예: 2기 1라운드, 2기 2라운드). "C그룹"·"2기 2라운드"·전체 이름 모두 인식합니다. 이미 등록된 멘토는 휴대폰만 맞으면 그 라운드 지정만 더해집니다(다른 칸은 값이 있을 때만 갱신). 지정 후 그 라운드에서 이 멘토를 희망한 멘티는 자동 매칭됩니다.']]
+      : []),
     ['· 이미 있는 계정(휴대폰/이메일 일치)은 새로 만들지 않고 이 행사에 초대만 합니다. 휴대폰과 이메일이 서로 다른 계정을 가리키면 오류로 표시됩니다.'],
     ['· 같은 파일 안에서 휴대폰·이메일·고유번호가 중복되면 오류입니다.'],
     ...(kind === 'mentor' ? [[`· 분야: 콤마(,)로 구분, 최대 ${MAX_MENTOR_FIELDS}개. 예) 마케팅, 재무, 투자유치. 운영 설정의 태그 사전에 없는 값은 경고로 표시됩니다.`]] : []),
@@ -343,6 +349,13 @@ async function loadTagDictionary(programId: string): Promise<Record<'권역' | '
   return { 권역: by(['region']), 유형: by(['stage', 'custom']), 분야: by(['expertise']), 희망분야: by(['need', 'expertise']) };
 }
 
+/** 이 행사의 라운드(사업그룹) — 멘토 '라운드' 칸 해석용 (P94) */
+async function loadProgramGroups(programId: string): Promise<RoundGroup[]> {
+  const { data, error } = await createAdminClient().from('support_types').select('id, name, code').eq('program_id', programId);
+  if (error) throw new Error(`라운드 목록 조회 실패: ${error.message}`);
+  return data ?? [];
+}
+
 /** 이 행사의 멘토 이름 → 인원 수 (희망 멘토 검증) */
 async function loadMentorNames(programId: string): Promise<Map<string, number>> {
   const admin = createAdminClient();
@@ -398,7 +411,9 @@ export async function previewImport(
   const membershipByUser = new Map(memberships.map((m) => [m.user_id, m]));
   // 기존 멘토의 그룹 지정 (그룹 전용화 경고)
   const designations = new Map<string, number>();
-  if (kind === 'mentor' && groupId && matchedIds.length) {
+  const programGroups = kind === 'mentor' ? await loadProgramGroups(programId) : [];
+  const anyRowRounds = kind === 'mentor' && normalized.some((r) => (r.values['라운드'] ?? '').trim());
+  if (kind === 'mentor' && (groupId || anyRowRounds) && matchedIds.length) {
     const rows2 = await fetchAllIn<{ user_id: string; support_type_id: string; support_types: { program_id: string } | null }>(matchedIds, (chunk, from, to) =>
       admin.from('support_type_members').select('user_id, support_type_id, support_types!inner(program_id)').eq('member_role', 'mentor').eq('is_active', true).eq('support_types.program_id', programId).in('user_id', chunk).range(from, to),
     );
@@ -479,6 +494,9 @@ export async function previewImport(
         check('분야', true);
       }
     }
+    // 멘토 '라운드' 칸 (P94) — 없는·모호한 라운드는 오류
+    const rowRounds = kind === 'mentor' ? resolveRoundCell(values['라운드'] ?? '', programGroups) : { ids: [], names: [], errors: [] };
+    errors.push(...rowRounds.errors);
     // 희망 멘토 (경고)
     if (kind === 'mentee') {
       const pref = (values['재배치 희망여부(멘토 이름)'] ?? '').replace(/\s+/g, '');
@@ -509,7 +527,7 @@ export async function previewImport(
           flags.inactiveMembership = true;
           warnings.push('이 행사 소속이 해제된 계정 — "소속 해제 회원 재추가" 를 켜야 등록됩니다');
         }
-        if (kind === 'mentor' && groupId && mem?.role === 'mentor' && (designations.get(existing.id) ?? 0) === 0) {
+        if (kind === 'mentor' && (groupId || rowRounds.ids.length > 0) && mem?.role === 'mentor' && (designations.get(existing.id) ?? 0) === 0) {
           flags.groupExclusive = true;
           warnings.push('그룹 지정이 없던 멘토 — 등록 후 이 그룹 전용으로 바뀝니다');
         }
@@ -600,6 +618,8 @@ export interface ImportResult {
   credentials: { line: number; name: string; email: string; tempPassword: string }[];
   /** 행별 결과 — 결과 엑셀용 */
   rows: ImportResultRow[];
+  /** 등록 뒤 희망 멘토 자동 매칭으로 확정된 수 (P94) */
+  autoAssigned?: number;
 }
 
 export interface CommitOptions {
@@ -636,6 +656,8 @@ export async function commitImport(programId: string, kind: ImportKind, rows: Im
 
   // 사전 등록 값(예: '로컬/라이프스타일/뷰티/패션')은 슬래시로 나누지 않는다 — 미리보기와 같은 규칙
   const commitDict = kind === 'mentee' || kind === 'mentor' ? await loadTagDictionary(programId) : null;
+  const commitGroups = kind === 'mentor' ? await loadProgramGroups(programId) : [];
+  let roundsAssigned = 0;
 
   for (const row of rows) {
     if (row.errors.length > 0) continue;
@@ -678,10 +700,14 @@ export async function commitImport(programId: string, kind: ImportKind, rows: Im
         if (row.flags?.inactiveMembership) await reactivate(userId, 'mentor');
         const { error: memberError } = await admin.from('program_members').upsert({ program_id: programId, user_id: userId, role: 'mentor', is_active: true, left_at: null }, { onConflict: 'program_id,user_id' });
         if (memberError) throw new Error(`행사 소속 등록 실패: ${memberError.message}`);
-        if (groupId) {
-          const { error: rosterError } = await admin.from('support_type_members').upsert({ support_type_id: groupId, user_id: userId, member_role: 'mentor', is_active: true, left_at: null }, { onConflict: 'support_type_id,user_id' });
+        // 라운드 지정 = 화면에서 고른 그룹 + 행의 '라운드' 칸 (P94)
+        const targetGroups = new Set<string>(groupId ? [groupId] : []);
+        for (const gid of resolveRoundCell(v['라운드'] ?? '', commitGroups).ids) targetGroups.add(gid);
+        for (const gid of Array.from(targetGroups)) {
+          const { error: rosterError } = await admin.from('support_type_members').upsert({ support_type_id: gid, user_id: userId, member_role: 'mentor', is_active: true, left_at: null }, { onConflict: 'support_type_id,user_id' });
           if (rosterError) throw new Error(`그룹 지정 실패: ${rosterError.message}`);
         }
+        if (targetGroups.size > 0) roundsAssigned += targetGroups.size;
         if (row.existingUserId) {
           // 기존 계정: 값이 있는 셀만 반영 (빈 셀로 기존 프로필을 지우지 않는다)
           const profilePatch: { expertise?: string[]; regions?: string[]; mentor_institution?: string; note?: string } = {};
@@ -843,11 +869,7 @@ export async function commitImport(programId: string, kind: ImportKind, rows: Im
   // P24 자동 매칭 — 행마다 돌리면 O(행수 × 미배정 케이스수) 쿼리가 되어 일괄 등록이 분 단위로 느려진다.
   // 전체 등록이 끝난 뒤 배치로 1회만 실행한다(자동 확정 + 추천 재계산 + 전원 배정 문자). 청크 커밋은 마지막 청크에서만 (P31).
   if ((kind === 'mentor' || kind === 'mentee') && !opts.skipAutoMatch) {
-    try {
-      await runProgramAutoMatch(programId, actorId);
-    } catch (err) {
-      console.error('batch auto match after import failed:', err instanceof Error ? err.message : err);
-    }
+    result.autoAssigned = await finishImportAutoMatch(programId, actorId);
   }
 
   const { error: auditError } = await admin.from('audit_logs').insert({
@@ -856,17 +878,18 @@ export async function commitImport(programId: string, kind: ImportKind, rows: Im
     action: `import.${kind}`,
     entity_type: 'programs',
     entity_id: programId,
-    metadata: { mode, created: result.created, linked: result.linked, updated: result.updated, reactivated: result.reactivated, failed: result.failed.length, skipped: result.skipped.length, group_id: groupId ?? null, chunk: opts.skipAutoMatch ? 'partial' : 'final' },
+    metadata: { mode, rounds_assigned: roundsAssigned, auto_assigned: result.autoAssigned ?? 0, created: result.created, linked: result.linked, updated: result.updated, reactivated: result.reactivated, failed: result.failed.length, skipped: result.skipped.length, group_id: groupId ?? null, chunk: opts.skipAutoMatch ? 'partial' : 'final' },
   });
   if (auditError) console.error('[bulk-import] audit insert failed:', auditError.message);
   return result;
 }
 
 /** 자동 매칭만 실행 (청크 커밋 마무리, P31) */
-export async function finishImportAutoMatch(programId: string, actorId: string): Promise<void> {
+export async function finishImportAutoMatch(programId: string, actorId: string): Promise<number> {
   try {
-    await runProgramAutoMatch(programId, actorId);
+    return (await runProgramAutoMatch(programId, actorId)).assigned;
   } catch (err) {
     console.error('batch auto match after import failed:', err instanceof Error ? err.message : err);
+    return 0;
   }
 }

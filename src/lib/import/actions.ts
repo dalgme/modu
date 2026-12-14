@@ -138,11 +138,11 @@ export async function commitImportAction(kindOrInput: ImportKind | CommitInput, 
 }
 
 /** 청크 커밋이 모두 끝난 뒤 자동 매칭 1회 (P31) — 마지막 청크가 실패해도 여기서 따로 돌릴 수 있다 */
-export async function finishImportAction(kind: ImportKind): Promise<{ ok: true } | { ok: false; error: string }> {
+export async function finishImportAction(kind: ImportKind): Promise<{ ok: true; autoAssigned: number } | { ok: false; error: string }> {
   const op = await operatorContext();
   if ('error' in op) return { ok: false, error: op.error };
-  if (kind === 'mentor' || kind === 'mentee') await finishImportAutoMatch(op.programId, op.id);
+  const autoAssigned = kind === 'mentor' || kind === 'mentee' ? await finishImportAutoMatch(op.programId, op.id) : 0;
   revalidatePath('/nextlab/roster');
   revalidatePath('/nextlab/dashboard');
-  return { ok: true };
+  return { ok: true, autoAssigned };
 }

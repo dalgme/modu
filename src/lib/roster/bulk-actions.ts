@@ -157,8 +157,18 @@ export async function bulkSetMentorGroupsAction(mentorIds: string[], groupIds: s
     }
   }
   await auditMany(audits);
+  // 라운드 지정 추가 뒤 — 희망 멘토 자동 매칭 1회 (P94). 실패해도 지정은 유지.
+  let autoAssigned = 0;
+  if (mode === 'add' && done > 0) {
+    try {
+      const { runProgramAutoMatch } = await import('@/lib/matching/auto-match');
+      autoAssigned = (await runProgramAutoMatch(g.ctx.programId, g.actorId)).assigned;
+    } catch (err) {
+      console.error('auto match after bulk designation failed:', err instanceof Error ? err.message : err);
+    }
+  }
   revalidatePath('/nextlab/roster');
-  return { ok: true, done, failed, message: `그룹 지정 ${mode === 'add' ? '추가' : '해제'} ${done}명${failed.length ? ` · 실패/일부 ${failed.length}명` : ''}` };
+  return { ok: true, done, failed, message: `그룹 지정 ${mode === 'add' ? '추가' : '해제'} ${done}명${failed.length ? ` · 실패/일부 ${failed.length}명` : ''}${autoAssigned ? ` · 희망 멘토 자동 매칭 ${autoAssigned}건` : ''}` };
 }
 
 /**

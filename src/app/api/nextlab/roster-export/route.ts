@@ -176,7 +176,8 @@ export async function GET(request: Request): Promise<Response> {
     const profileByUser = new Map(profiles.map((p) => [p.user_id, p]));
     const positionByUser = new Map(members.map((m) => [m.id, m.position]));
     title = '멘토 명단';
-    const extra = ['담당 멘티', '배정 상태', '이행 회차', '서명', '이력서', '통장사본', '신분증사본', '그룹 지정', '계정상태'];
+    // '라운드' = 지정 라운드(비우면 모든 라운드에서 사용) — 템플릿 칸이라 그대로 다시 올릴 수 있다 (P94)
+    const extra = ['담당 멘티', '배정 상태', '이행 회차', '서명', '이력서', '통장사본', '신분증사본', '계정상태'];
     header = [...MENTOR_COLUMNS, ...extra, ...customCols('mentor').map((c) => c.name)];
     rows = mentors.map((m) => {
       const p = profileByUser.get(m.id);
@@ -190,6 +191,7 @@ export async function GET(request: Request): Promise<Response> {
         p?.mentor_institution ?? '',
         (p?.regions ?? []).join(', '),
         p?.note ?? '',
+        m.groups.filter((g) => g.isActive).map((g) => g.supportTypeName).join(', '),
         m.activeCases,
         m.activeCases > 0 ? '확정' : '미배정(배정 대기)',
         m.totalRounds,
@@ -197,7 +199,6 @@ export async function GET(request: Request): Promise<Response> {
         m.paymentDocs.states.resume ?? '-',
         m.paymentDocs.states.bankbook ?? '-',
         m.paymentDocs.states.idCard ?? '-',
-        m.groups.filter((g) => g.isActive).map((g) => g.supportTypeName).join(', ') || '(전체)',
         active(m.isActive),
         ...customVals('mentor', m.id),
       ];

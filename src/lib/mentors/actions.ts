@@ -177,8 +177,19 @@ export async function setMentorGroupMembershipAction(supportTypeId: string, user
     metadata: { support_type_id: supportTypeId, group_name: g.name },
   });
   if (auditError) console.error('mentor group membership audit failed:', auditError.message);
+  // 라운드 지정 직후 — 이 멘토를 희망 멘토로 적은 그 라운드 대기 멘티를 자동 매칭 (P94). 실패해도 지정은 유지.
+  let message: string | undefined;
+  if (active) {
+    try {
+      const { autoMatchNewMentor } = await import('@/lib/matching/auto-match');
+      const r = await autoMatchNewMentor(op.programId, userId, op.id, '라운드 지정 시 희망 멘토 대기 멘티 자동 확정');
+      if (r.assignedCount) message = `이 멘토를 희망한 멘티 ${r.assignedCount}명이 자동 매칭되었습니다.`;
+    } catch (err) {
+      console.error('auto match after group designation failed:', err instanceof Error ? err.message : err);
+    }
+  }
   revalidatePath('/nextlab/roster');
-  return { ok: true };
+  return { ok: true, message };
 }
 
 /**

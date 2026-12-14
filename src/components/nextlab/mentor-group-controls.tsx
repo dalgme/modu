@@ -41,7 +41,7 @@ export function MentorGroupControls({ userId, mentorName, groups }: { userId: st
               type="button"
               disabled={pending}
               title={g.designated ? `${g.name} 지정됨 — 누르면 해제` : `${g.name} 에 지정`}
-              onClick={() => start(async () => { const r = await setMentorGroupMembershipAction(g.id, userId, !g.designated); toast(r.ok ? { title: g.designated ? '그룹 지정 해제' : '그룹 지정' } : { title: r.error, variant: 'destructive' }); if (r.ok) router.refresh(); })}
+              onClick={() => start(async () => { const r = await setMentorGroupMembershipAction(g.id, userId, !g.designated); toast(r.ok ? { title: g.designated ? '그룹 지정 해제' : '그룹 지정', description: r.message } : { title: r.error, variant: 'destructive' }); if (r.ok) router.refresh(); })}
               className={cn('rounded-full border px-2 py-0.5 text-[11px] font-semibold', g.designated ? 'border-violet-500 bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200' : 'border-border text-muted-foreground')}
             >
               {g.name}
