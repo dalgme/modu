@@ -52,9 +52,12 @@ export function paymentPdfName(mentorName: string): string {
   return `1.수당지급서류 일체_${cleanName(mentorName, '멘토')}.pdf`;
 }
 
-/** 멘토 20명 묶음 ZIP 이름 — 마지막 묶음은 실제 인원까지 (예: 41~53번) */
-export function mentorChunkZipName(start: number, end: number): string {
-  return `(붙임2)멘토링 보고서 및 관찰의견서(${start}~${end}번).zip`;
+/**
+ * 멘토 20명 묶음 ZIP 이름 — 마지막 묶음은 실제 인원까지 (예: 41~53번).
+ * 관찰의견서를 내지 않는 라운드(support_types.observation_required=false)는 이름에서 '관찰의견서'를 뺀다 (2026-12-21).
+ */
+export function mentorChunkZipName(start: number, end: number, withObservation = true): string {
+  return withObservation ? `(붙임2)멘토링 보고서 및 관찰의견서(${start}~${end}번).zip` : `(붙임2)멘토링 보고서(${start}~${end}번).zip`;
 }
 
 export function chunkRanges(total: number, size = MENTOR_CHUNK): { start: number; end: number }[] {
@@ -125,6 +128,8 @@ export interface PackageFolder {
 export interface RoundPackageManifest {
   kind: 'mentor' | 'mentee';
   groupName: string;
+  /** 이 라운드가 관찰의견서를 내는지 — 아니면 합본·묶음 이름과 구성에서 관찰의견서를 뺀다 (기본 true) */
+  withObservation?: boolean;
   zipName: string;
   /** mentor: 이름순 멘토 폴더(묶음은 브라우저가 20명씩) · mentee: 번호 붙은 멘티 폴더 */
   folders: PackageFolder[];

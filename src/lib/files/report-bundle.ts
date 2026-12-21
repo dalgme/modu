@@ -159,7 +159,8 @@ export async function buildReportBundle(input: {
     }
     const obs = obsByCase.get(c.id);
     const obsMentor = obs?.uploaded_by && mentorName.has(obs.uploaded_by) ? obs.uploaded_by : lastMentor.get(c.id) ?? null;
-    const obsWanted = obs && obsMentor && (input.scope !== 'mentor' || obsMentor === input.id) && (input.scope !== 'case' || !input.mentorId || obsMentor === input.mentorId);
+    // 관찰의견서를 내지 않는 라운드는 ZIP 에 관찰의견서를 넣지 않는다 (2026-12-21)
+    const obsWanted = (obsRequired.get(c.support_type_id) ?? true) && obs && obsMentor && (input.scope !== 'mentor' || obsMentor === input.id) && (input.scope !== 'case' || !input.mentorId || obsMentor === input.mentorId);
     if (obs && obsMentor && obsWanted) {
       push(dirFor(c, obsMentor), buildDownloadName({ docKey: 'observation_report', sourceName: obs.doc_name || obs.storage_path, menteeName: c.owner_name, mentorName: mentorName.get(obsMentor) ?? null }), obs);
       added += 1;

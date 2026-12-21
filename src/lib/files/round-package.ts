@@ -5,6 +5,7 @@ import { withConvertedPdf } from '@/lib/converter/substitute';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { fetchAll, fetchAllIn } from '@/lib/supabase/paginate';
 import { reportDocKey } from '@/lib/data/rounds';
+import { observationRequiredFor } from '@/lib/workflow/observation-required';
 import {
   MENTEE_PACKAGE_NAME,
   MENTOR_PACKAGE_NAME,
@@ -38,6 +39,8 @@ export async function buildRoundPackage(programId: string, groupId: string, kind
   const admin = createAdminClient();
   const { data: group } = await admin.from('support_types').select('id, name, program_id').eq('id', groupId).maybeSingle();
   if (!group || group.program_id !== programId) return { ok: false, error: '이 행사의 라운드(사업그룹)가 아닙니다.' };
+  // 관찰의견서를 내지 않는 라운드는 합본·묶음에 관찰의견서를 넣지 않고 이름에서도 뺀다 (2026-12-21)
+  const groupWithObservation = await observationRequiredFor(groupId);
 
   const cases = await fetchAll<{ id: string; owner_name: string }>((f, t) => admin.from('cases').select('id, owner_name').eq('program_id', programId).eq('support_type_id', groupId).range(f, t));
   if (cases.length === 0) return { ok: false, error: '이 라운드에 등록된 멘티가 없습니다.' };
@@ -101,7 +104,7 @@ export async function buildRoundPackage(programId: string, groupId: string, kind
     }
     const obs = obsByCase.get(p.caseId);
     const obsMentor = obs ? (obs.uploaded_by && nameOf.has(obs.uploaded_by) ? obs.uploaded_by : lastMentor.get(p.caseId)) : null;
-    const withObs = !!obs && obsMentor === p.mentorId;
+    const withObs = groupWithObservation && !!obs && obsMentor === p.mentorId;
     if (obs && withObs) parts.push(mkPart('관찰의견서', obs.doc_name || obs.storage_path, obs.mime_type, obs.storage_path));
     if (parts.length === 0) return null;
     return { name: pairPdfName(nameOf.get(p.mentorId) ?? '멘토', c.owner_name, withObs), parts };
@@ -170,6 +173,6 @@ export async function buildRoundPackage(programId: string, groupId: string, kind
   return {
     ok: true,
     fileCount: allParts.length,
-    manifest: { kind, groupName: group.name, zipName: `${kind === 'mentor' ? MENTOR_PACKAGE_NAME : MENTEE_PACKAGE_NAME}.zip`, folders, notes },
+    manifest: { kind, groupName: group.name, withObservation: groupWithObservation, zipName: `${kind === 'mentor' ? MENTOR_PACKAGE_NAME : MENTEE_PACKAGE_NAME}.zip`, folders, notes },
   };
 }

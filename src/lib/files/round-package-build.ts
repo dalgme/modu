@@ -173,7 +173,7 @@ export async function assembleRoundPackage(
     for (const { start, end } of chunkRanges(manifest.folders.length)) {
       const inner = new JSZip();
       for (let fi = start - 1; fi < end; fi++) fill(inner, fi);
-      root.file(mentorChunkZipName(start, end), await inner.generateAsync({ type: 'uint8array', compression: 'STORE' }));
+      root.file(mentorChunkZipName(start, end, manifest.withObservation !== false), await inner.generateAsync({ type: 'uint8array', compression: 'STORE' }));
     }
   } else {
     manifest.folders.forEach((_, fi) => fill(zip, fi));

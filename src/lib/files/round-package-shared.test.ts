@@ -14,6 +14,7 @@ describe('round-package names', () => {
     expect(chunkRanges(20)).toEqual([{ start: 1, end: 20 }]);
     expect(chunkRanges(0)).toEqual([]);
     expect(mentorChunkZipName(1, 20)).toBe('(붙임2)멘토링 보고서 및 관찰의견서(1~20번).zip');
+    expect(mentorChunkZipName(1, 20, false)).toBe('(붙임2)멘토링 보고서(1~20번).zip');
   });
 
   it('멘티 폴더 번호 001. — 1000명 이상이면 자릿수 증가', () => {
