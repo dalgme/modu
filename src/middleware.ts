@@ -108,6 +108,7 @@ function detect(request: NextRequest, event: NextFetchEvent): void {
 }
 
 export async function middleware(request: NextRequest, event: NextFetchEvent) {
+  if (request.nextUrl.pathname.includes("log-selftest")) console.warn("[selftest] middleware warn");
   try {
     detect(request, event);
   } catch {
