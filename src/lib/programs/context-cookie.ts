@@ -1,7 +1,8 @@
 import 'server-only';
 
 import { cookies } from 'next/headers';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+
+import { openCookie, signCookie } from '@/lib/auth/cookie-signing';
 
 /**
  * 행사/그룹 컨텍스트 쿠키의 순수 인코딩·디코딩. (guards 를 import 하지 않아 순환 참조가 없다)
@@ -18,42 +19,15 @@ export interface ContextPayload {
   exp: number;
 }
 
-function signingKey(): string | null {
-  const explicit = process.env.VIEW_AS_SECRET;
-  if (explicit) return explicit;
-  const svc = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!svc) return null;
-  return createHmac('sha256', svc).update('modu:ctx:v1').digest('hex');
-}
-
-const b64url = (buf: Buffer) => buf.toString('base64url');
-function sign(json: string, key: string): string {
-  return b64url(createHmac('sha256', key).update(json).digest());
-}
+const SIGN_LABEL = 'modu:ctx:v1';
 
 export function encodeContextCookie(payload: ContextPayload): string | null {
-  const key = signingKey();
-  if (!key) return null;
-  const json = JSON.stringify(payload);
-  return `${b64url(Buffer.from(json))}.${sign(json, key)}`;
+  return signCookie(JSON.stringify(payload), SIGN_LABEL);
 }
 
 export function decodeContextCookie(raw: string | undefined): ContextPayload | null {
-  if (!raw) return null;
-  const key = signingKey();
-  if (!key) return null;
-  const [body, sig] = raw.split('.');
-  if (!body || !sig) return null;
-  let json: string;
-  try {
-    json = Buffer.from(body, 'base64url').toString('utf8');
-  } catch {
-    return null;
-  }
-  const expected = sign(json, key);
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  const json = openCookie(raw, SIGN_LABEL);
+  if (!json) return null;
   try {
     const p = JSON.parse(json) as ContextPayload;
     if (p.v !== 1 || !p.u || !p.p || p.exp < Math.floor(Date.now() / 1000)) return null;

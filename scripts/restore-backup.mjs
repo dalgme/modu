@@ -6,7 +6,7 @@
  *              **DB 에 자동으로 넣지 않는다** — 복원은 사람이 출력을 검토한 뒤 수동(SQL/Studio)으로 한다 (자동 upsert 금지).
  *
  * 사용법 (로컬, 운영 Supabase 의 서비스롤 키·SMS_KEK 가 필요):
- *   SUPABASE_URL=https://xxxx.supabase.co SUPABASE_SERVICE_ROLE_KEY=... SMS_KEK=... \
+ *   SUPABASE_URL=https://xxxx.supabase.co SUPABASE_SECRET_KEY=... SMS_KEK=... \
  *     node scripts/restore-backup.mjs --list                          # 백업 파일 목록(최근 순)
  *     node scripts/restore-backup.mjs --path 2026/2026-09-28T0300.jsonl.enc --tables            # 그 파일에 든 테이블·행 수
  *     node scripts/restore-backup.mjs --path 2026/2026-09-28T0300.jsonl.enc --table cases > cases.jsonl   # 한 테이블을 JSONL 로
@@ -28,7 +28,9 @@ const opt = (name) => {
 const flag = (name) => args.includes(`--${name}`);
 
 const URL_ = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-const KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const KEY = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+// 새 비밀 키(sb_secret_)는 JWT 가 아니라 apikey 헤더로만 보낸다
+const AUTH_HEADERS = KEY?.startsWith('sb_') ? { apikey: KEY } : { apikey: KEY, authorization: `Bearer ${KEY}` };
 const KEK_RAW = process.env.SMS_KEK;
 const BUCKET = 'backups';
 const MAGIC = Buffer.from('MODUBK1');
@@ -52,8 +54,8 @@ function decrypt(sealed, aad) {
 }
 
 async function storageFetch(path, init = {}) {
-  if (!URL_ || !KEY) throw new Error('SUPABASE_URL 과 SUPABASE_SERVICE_ROLE_KEY 가 필요합니다.');
-  const res = await fetch(`${URL_}/storage/v1/${path}`, { ...init, headers: { apikey: KEY, authorization: `Bearer ${KEY}`, ...(init.headers || {}) } });
+  if (!URL_ || !KEY) throw new Error('SUPABASE_URL 과 SUPABASE_SECRET_KEY(또는 예전 SUPABASE_SERVICE_ROLE_KEY)가 필요합니다.');
+  const res = await fetch(`${URL_}/storage/v1/${path}`, { ...init, headers: { ...AUTH_HEADERS, ...(init.headers || {}) } });
   if (!res.ok) throw new Error(`storage ${path}: ${res.status} ${await res.text()}`);
   return res;
 }

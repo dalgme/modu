@@ -14,6 +14,8 @@
  * Node 서버와 Edge(미들웨어) 양쪽에서 돌아야 하므로 Node 전용 모듈을 import 하지 않는다.
  */
 
+import { supabaseKeyHeaders, supabaseSecretKey } from '@/lib/supabase/secret-key';
+
 export type RuntimeLogSource = 'function' | 'middleware' | 'browser';
 type Level = 'error' | 'warn' | 'info';
 type LogRow = Record<string, string | number | null>;
@@ -118,7 +120,7 @@ function pathOf(url: string | undefined): string | null {
  */
 export async function insertLogRows(table: 'runtime_logs', rows: LogRow[]): Promise<void> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = supabaseSecretKey();
   if (!url || !key) return;
   const send = (globalThis.fetch as FetchLike)._nextOriginalFetch ?? globalThis.fetch;
   try {
@@ -126,8 +128,7 @@ export async function insertLogRows(table: 'runtime_logs', rows: LogRow[]): Prom
       method: 'POST',
       headers: {
         'content-type': 'application/json',
-        apikey: key,
-        authorization: `Bearer ${key}`,
+        ...supabaseKeyHeaders(key),
         prefer: 'return=minimal',
       },
       body: JSON.stringify(rows),

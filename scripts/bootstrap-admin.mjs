@@ -16,9 +16,9 @@ if (!email || !name) {
 }
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const serviceKey = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !serviceKey) {
-  console.error('NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 필요');
+  console.error('NEXT_PUBLIC_SUPABASE_URL / SUPABASE_SECRET_KEY(또는 예전 SUPABASE_SERVICE_ROLE_KEY) 필요');
   process.exit(1);
 }
 

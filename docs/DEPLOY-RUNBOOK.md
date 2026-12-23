@@ -23,8 +23,9 @@
 | 변수 | 값 / 생성 방법 | 필수 |
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | `https://osrigknfrzsqjrgihgao.supabase.co` | ✅ |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Project Settings → API → `anon` (legacy) 키. 공개 키(RLS 적용) | ✅ |
-| `SUPABASE_SERVICE_ROLE_KEY` | 같은 화면의 `service_role` 키. **서버 전용, 절대 노출 금지** | ✅ |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase → Settings → API Keys → Publishable key (`sb_publishable_…`). 공개 키(RLS 적용) | ✅ |
+| `SUPABASE_SECRET_KEY` | 같은 화면의 Secret key (`sb_secret_…`). **서버 전용, 절대 노출 금지** | ✅ |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` / `SUPABASE_SERVICE_ROLE_KEY` | 예전 키. 위 새 키가 없을 때만 쓰인다. Supabase 가 2027년 초에 없앨 예정 | 전환 중에만 |
 | `NEXT_PUBLIC_APP_URL` | Preview 단계: Vercel 배포 URL / Production: 실제 도메인 (문자·이메일 링크에 쓰임) | ✅ |
 | `CRON_SECRET` | `openssl rand -hex 32` — Vercel Cron 인증 | ✅ |
 | `VIEW_AS_SECRET` | `openssl rand -hex 32` — 대행 쿠키·행사 컨텍스트 쿠키 서명 | ✅ 권장 |

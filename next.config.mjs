@@ -1,3 +1,16 @@
+// 새 Supabase 키를 서로 바꿔 넣거나 잘못 붙여 넣으면 빌드를 멈춘다 — 운영 중인 배포는 그대로 유지된다.
+// 특히 비밀 키가 NEXT_PUBLIC_ 변수에 들어가면 브라우저로 그대로 나가므로 배포 전에 막아야 한다.
+for (const [name, prefix] of [
+  ['NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_'],
+  ['SUPABASE_SECRET_KEY', 'sb_secret_'],
+]) {
+  const value = process.env[name]?.trim();
+  if (value && !value.startsWith(prefix)) throw new Error(`${name} 값은 ${prefix} 로 시작해야 합니다. Vercel 환경변수를 확인하세요.`);
+}
+if (process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim().startsWith('sb_secret_')) {
+  throw new Error('NEXT_PUBLIC_SUPABASE_ANON_KEY 에 비밀 키가 들어 있습니다. Vercel 환경변수를 확인하세요.');
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // (2026-09-30) 한글(HWP) 미리보기 라이브러리 hwp.js 가 Node 전용 'fs' 를 import 한다 — 브라우저 번들에서는 빈 모듈로 대체

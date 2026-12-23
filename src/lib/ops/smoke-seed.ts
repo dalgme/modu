@@ -3,6 +3,7 @@ import 'server-only';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 
 import { createAdminClient } from '@/lib/supabase/admin';
+import { supabasePublicKey } from '@/lib/supabase/public-key';
 import { toStoredPhone } from '@/lib/auth/identifier';
 import { AUTO_SEND_TOGGLE_KEYS } from '@/lib/notifications/templates';
 import { createCase, assignMentor } from '@/lib/workflow/cases';
@@ -166,9 +167,9 @@ async function findAuthUserIdByEmail(admin: Admin, email: string): Promise<strin
 /** 현재 비밀번호로 로그인이 되는가 — 쿠키 없는 독립 클라이언트로 확인(세션은 만들자마자 버린다) */
 async function passwordWorks(email: string, password: string): Promise<boolean> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !anon) return false;
-  const probe = createSupabaseClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  const publicKey = supabasePublicKey();
+  if (!url || !publicKey) return false;
+  const probe = createSupabaseClient(url, publicKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
   const { data, error } = await probe.auth.signInWithPassword({ email, password });
   if (error || !data.session) return false;
   await probe.auth.signOut({ scope: 'local' }).catch(() => undefined);

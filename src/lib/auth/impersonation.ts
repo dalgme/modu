@@ -2,8 +2,8 @@ import 'server-only';
 
 import { cache } from 'react';
 import { cookies } from 'next/headers';
-import { createHmac, timingSafeEqual } from 'node:crypto';
 
+import { cookieSigningKeys, openCookie, signCookie } from '@/lib/auth/cookie-signing';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import type { Tables } from '@/types/database';
@@ -64,34 +64,11 @@ interface Payload {
   exp: number;
 }
 
-/**
- * 쿠키 서명 키. 별도 env 없이 서버 전용 시크릿에서 파생한다.
- * VIEW_AS_SECRET 이 설정돼 있으면 그것을 우선 사용한다.
- */
-function signingKey(): string | null {
-  const explicit = process.env.VIEW_AS_SECRET;
-  if (explicit) return explicit;
-  const svc = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!svc) return null;
-  // 서비스 키를 그대로 쓰지 않고 용도 분리를 위해 파생
-  return createHmac('sha256', svc).update('opmap:view-as:v1').digest('hex');
-}
+/** 쿠키 서명 용도 이름 — 서명 키 해석은 cookie-signing.ts */
+const SIGN_LABEL = 'opmap:view-as:v1';
 
 export function viewAsConfigured(): boolean {
-  return signingKey() !== null;
-}
-
-const b64url = (buf: Buffer) => buf.toString('base64url');
-
-function sign(json: string, key: string): string {
-  return b64url(createHmac('sha256', key).update(json).digest());
-}
-
-function safeEqualStr(a: string, b: string): boolean {
-  const ba = Buffer.from(a);
-  const bb = Buffer.from(b);
-  if (ba.length !== bb.length) return false;
-  return timingSafeEqual(ba, bb);
+  return cookieSigningKeys(SIGN_LABEL).length > 0;
 }
 
 /** 앱 내부 경로만 허용 (`/nextlab/...` 등). 외부 URL·프로토콜 상대 경로는 null */
@@ -112,8 +89,6 @@ export function buildViewAsCookie(input: {
   returnTo?: string | null;
   nowSec: number;
 }): string | null {
-  const key = signingKey();
-  if (!key) return null;
   const payload: Payload = {
     v: 2,
     a: input.actorId,
@@ -126,24 +101,12 @@ export function buildViewAsCookie(input: {
     iat: input.nowSec,
     exp: input.nowSec + VIEW_AS_TTL_SEC,
   };
-  const json = JSON.stringify(payload);
-  return `${b64url(Buffer.from(json))}.${sign(json, key)}`;
+  return signCookie(JSON.stringify(payload), SIGN_LABEL);
 }
 
 function parseCookie(raw: string): Payload | null {
-  const key = signingKey();
-  if (!key) return null;
-  const dot = raw.indexOf('.');
-  if (dot <= 0) return null;
-  const body = raw.slice(0, dot);
-  const mac = raw.slice(dot + 1);
-  let json: string;
-  try {
-    json = Buffer.from(body, 'base64url').toString('utf8');
-  } catch {
-    return null;
-  }
-  if (!safeEqualStr(mac, sign(json, key))) return null;
+  const json = openCookie(raw, SIGN_LABEL);
+  if (!json) return null;
   let payload: Payload;
   try {
     payload = JSON.parse(json) as Payload;

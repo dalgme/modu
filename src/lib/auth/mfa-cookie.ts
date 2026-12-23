@@ -1,7 +1,8 @@
 import 'server-only';
 
 import { cookies } from 'next/headers';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+
+import { openCookie, signCookie } from '@/lib/auth/cookie-signing';
 
 /**
  * 담당자 2단계 인증(P35-A) 쿠키 2종 — 순수 인코딩·읽기·쓰기만 다룬다(DB·guards 를 import 하지 않아 순환 참조가 없다).
@@ -25,45 +26,15 @@ interface MfaPayload {
   iat: number; // 발급 시각(초)
 }
 
-function signingKey(): string | null {
-  const explicit = process.env.VIEW_AS_SECRET;
-  if (explicit) return explicit;
-  const svc = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!svc) return null;
-  // 서비스 키를 그대로 쓰지 않고 용도별로 파생 (context-cookie.ts 와 같은 방식, 라벨만 다르다)
-  return createHmac('sha256', svc).update('modu:mfa:v1').digest('hex');
-}
-
-const b64url = (buf: Buffer) => buf.toString('base64url');
-function sign(json: string, key: string): string {
-  return b64url(createHmac('sha256', key).update(json).digest());
-}
+const SIGN_LABEL = 'modu:mfa:v1';
 
 export function encodeMfaCookie(payload: MfaPayload): string | null {
-  const key = signingKey();
-  if (!key) return null;
-  const json = JSON.stringify(payload);
-  return `${b64url(Buffer.from(json))}.${sign(json, key)}`;
+  return signCookie(JSON.stringify(payload), SIGN_LABEL);
 }
 
 export function decodeMfaCookie(raw: string | undefined): MfaPayload | null {
-  if (!raw) return null;
-  const key = signingKey();
-  if (!key) return null;
-  const dot = raw.indexOf('.');
-  if (dot <= 0) return null;
-  const body = raw.slice(0, dot);
-  const sig = raw.slice(dot + 1);
-  let json: string;
-  try {
-    json = Buffer.from(body, 'base64url').toString('utf8');
-  } catch {
-    return null;
-  }
-  const expected = sign(json, key);
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  const json = openCookie(raw, SIGN_LABEL);
+  if (!json) return null;
   try {
     const p = JSON.parse(json) as MfaPayload;
     if (p.v !== 1 || !p.u || typeof p.iat !== 'number') return null;

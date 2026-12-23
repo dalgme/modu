@@ -309,8 +309,18 @@ export async function getSystemStatus(): Promise<SystemStatus> {
     },
     config: [
       { key: 'NEXT_PUBLIC_SUPABASE_URL', label: 'Supabase URL', present: has('NEXT_PUBLIC_SUPABASE_URL'), level: 'required' },
-      { key: 'NEXT_PUBLIC_SUPABASE_ANON_KEY', label: 'Supabase anon 키', present: has('NEXT_PUBLIC_SUPABASE_ANON_KEY'), level: 'required' },
-      { key: 'SUPABASE_SERVICE_ROLE_KEY', label: 'Supabase service_role 키', present: has('SUPABASE_SERVICE_ROLE_KEY'), level: 'required' },
+      {
+        key: has('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') ? 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY' : 'NEXT_PUBLIC_SUPABASE_ANON_KEY',
+        label: has('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') ? 'Supabase 공개 키 (새 키 사용 중)' : 'Supabase 공개 키 (예전 키 사용 중)',
+        present: has('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY') || has('NEXT_PUBLIC_SUPABASE_ANON_KEY'),
+        level: 'required',
+      },
+      {
+        key: has('SUPABASE_SECRET_KEY') ? 'SUPABASE_SECRET_KEY' : 'SUPABASE_SERVICE_ROLE_KEY',
+        label: has('SUPABASE_SECRET_KEY') ? 'Supabase 비밀 키 (새 키 사용 중)' : 'Supabase 비밀 키 (예전 키 사용 중)',
+        present: has('SUPABASE_SECRET_KEY') || has('SUPABASE_SERVICE_ROLE_KEY'),
+        level: 'required',
+      },
       { key: 'NEXT_PUBLIC_APP_URL', label: '앱 주소 (문자·이메일 링크)', present: has('NEXT_PUBLIC_APP_URL'), level: 'required' },
       { key: 'CRON_SECRET', label: 'Cron 인증', present: has('CRON_SECRET'), level: 'required' },
       { key: 'VIEW_AS_SECRET', label: '대행·컨텍스트 쿠키 서명', present: has('VIEW_AS_SECRET'), level: 'recommended' },

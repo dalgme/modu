@@ -3,17 +3,18 @@ import { cookies } from 'next/headers';
 
 import type { Database } from '@/types/database';
 import { noStoreFetch } from '@/lib/supabase/no-store-fetch';
+import { supabasePublicKey } from '@/lib/supabase/public-key';
 
 /**
  * 서버 컴포넌트·Route Handler·Server Action 용 Supabase 클라이언트.
- * 요청별 쿠키에서 세션을 읽고, anon 키 + RLS 로 접근 제어한다.
+ * 요청별 쿠키에서 세션을 읽고, 공개 키 + RLS 로 접근 제어한다.
  */
 export function createClient() {
   const cookieStore = cookies();
 
   return createServerClient<Database>(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    supabasePublicKey(),
     {
       // 조회 결과를 Next.js 데이터 캐시에 담지 않는다 (no-store-fetch.ts)
       global: { fetch: noStoreFetch },

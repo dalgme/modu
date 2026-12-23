@@ -27,7 +27,7 @@
 4. 버킷 `backups` 에 올리고 `backup_runs` 에 `ok`(테이블별 행 수·바이트·경로) 또는 `failed`(오류 문자열)를 남긴다. 실패는 Cron 응답 500 으로 Vercel 로그에도 남는다.
 5. 성공 후 보존 정책(최근 30개 유지·30일 경과분 삭제)을 적용한다.
 
-필요한 환경변수: `CRON_SECRET`(Cron 인증), `SMS_KEK`(암호화 키, 이미 운영 중), `SUPABASE_SERVICE_ROLE_KEY`.
+필요한 환경변수: `CRON_SECRET`(Cron 인증), `SMS_KEK`(암호화 키, 이미 운영 중), `SUPABASE_SECRET_KEY`(없으면 예전 `SUPABASE_SERVICE_ROLE_KEY`).
 ⚠ **`SMS_KEK` 를 바꾸면** 이전 백업은 이전 KEK 로만 열린다 — 교체 전 KEK 를 안전한 곳(비밀 관리 도구)에 보관할 것.
 
 Cron 라우트 `maxDuration = 300`(Vercel **Pro** 기준). **Hobby 플랜**이면 함수 최대 60초라 배포가 거부된다 → `src/app/api/cron/backup/route.ts` 의 값을 60 으로 낮추고, 데이터가 커서 60초를 넘기면 §5 의 pg_dump 2차 백업을 주 백업으로 삼는다. 현재 규모(멘티 400·회차 1,600 규모)는 수 초~수십 초.
@@ -41,11 +41,11 @@ Cron 라우트 `maxDuration = 300`(Vercel **Pro** 기준). **Hobby 플랜**이�
 ## 4. 복원 절차
 
 ### 4-1. 준비
-로컬 PC 에 Node 20+, 운영 프로젝트의 `SUPABASE_URL`·`SUPABASE_SERVICE_ROLE_KEY`·`SMS_KEK`(Vercel 환경변수와 같은 값). 이 세 값은 **플랫폼 관리자만** 다루고, 작업 후 셸 히스토리에서 지운다.
+로컬 PC 에 Node 20+, 운영 프로젝트의 `SUPABASE_URL`·`SUPABASE_SECRET_KEY`(없으면 예전 `SUPABASE_SERVICE_ROLE_KEY`)·`SMS_KEK`(Vercel 환경변수와 같은 값). 이 세 값은 **플랫폼 관리자만** 다루고, 작업 후 셸 히스토리에서 지운다.
 
 ### 4-2. 파일 찾기·열기
 ```bash
-export SUPABASE_URL=https://xxxx.supabase.co SUPABASE_SERVICE_ROLE_KEY=... SMS_KEK=...
+export SUPABASE_URL=https://xxxx.supabase.co SUPABASE_SECRET_KEY=... SMS_KEK=...
 node scripts/restore-backup.mjs --list                                   # 백업 목록(최근 순)
 node scripts/restore-backup.mjs --path 2026/2026-09-28T0300.jsonl.enc --tables     # 테이블별 행 수
 node scripts/restore-backup.mjs --path 2026/2026-09-28T0300.jsonl.enc --table cases > cases.jsonl

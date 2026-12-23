@@ -158,7 +158,7 @@
 | D3 | 저장 암호화 — 앱 계층 | 부분 | 문자 API 자격증명만 봉투암호화(`src/lib/sms/secrets.ts` L1~L7). 개인정보 컬럼(휴대폰·이메일·주소)은 평문. 주민등록번호는 미보관(0083 drop) | 중 | 1급을 새로 보관하게 되면(주민번호·계좌번호) 반드시 `secrets.ts` 의 seal/open 을 일반화한 `sealed-field` 로 저장. 2급 컬럼 암호화는 검색·로그인(휴대폰 조회) 영향이 커서 비권장 — 마스킹+감사로 대체 |
 | D4 | 보안 헤더(CSP·HSTS·X-Frame-Options/frame-ancestors·Referrer-Policy·Permissions-Policy) | **없음** | `next.config.mjs` 에 `headers()` 없음, `src/middleware.ts` 도 세션 갱신만 | 중 | R-7: `headers()` 추가. CSP 는 인라인 스크립트·PDF 서명 URL 도메인(Supabase)·Google Fonts 를 허용 목록화 후 report-only → enforce |
 | D5 | 쿠키 속성 | 적용 | 컨텍스트·대행 쿠키 `httpOnly`·`sameSite=lax`·`secure(prod)`·HMAC 서명(`src/lib/programs/context.ts:48-52`, `impersonation-actions.ts:111-115`), Supabase 세션 쿠키는 `@supabase/ssr` 기본 | — | 컨텍스트 쿠키 TTL 30일(`context-cookie.ts CONTEXT_TTL_SEC`)은 세션보다 길다 — 세션 만료(A10)와 함께 정리 |
-| D6 | 서명 키 파생 | 부분 | `VIEW_AS_SECRET` 미설정 시 `SUPABASE_SERVICE_ROLE_KEY` 에서 HMAC 파생(`impersonation.ts:70-78`, `context-cookie.ts:21-27`) | 하 | `VIEW_AS_SECRET` 을 별도 설정해 서비스롤 키 로테이션과 쿠키 무효화를 분리 |
+| D6 | 서명 키 파생 | 부분 | `VIEW_AS_SECRET` 미설정 시 Supabase 비밀 키에서 HMAC 파생(`src/lib/auth/cookie-signing.ts`). 새 키로 서명하고, 예전 `service_role` 변수가 남아 있는 동안은 예전 서명도 인정 | 하 | `VIEW_AS_SECRET` 을 별도 설정해 서비스롤 키 로테이션과 쿠키 무효화를 분리 |
 | D7 | 비밀키 목록·문서 | 적용 | `.env.example`, `docs/DEPLOY-RUNBOOK.md`(생성 방법·삭제 시점), 플랫폼 콘솔 시스템 상태(`src/lib/platform/data.ts:313-317` 존재 여부만 표시) | — | — |
 | D8 | 비밀키 로테이션 주기 | **없음** | 정해진 주기·절차 없음. `SMS_KEK` 교체 시 자격증명 전부 재등록 필요(`.env.example` 주석) | 중 | R-12: 주기표(§5-7)와 KEK 재래핑 스크립트 |
 | D9 | Cron 인증 | 적용 | 4개 cron 라우트 `Authorization: Bearer CRON_SECRET` + `safeEqual`(`src/app/api/cron/*/route.ts`, `src/lib/auth/secret.ts`) | — | — |
@@ -338,7 +338,7 @@ P35 로 해소: A5·C7(실패 잠금) · A9(2FA) · F6(멘토 동의 = 오프라
 |---|---|---|---|
 | 담당자 비밀번호 | 180일 | 각자 | R-4 이후 시스템이 강제 |
 | `CRON_SECRET`, `VIEW_AS_SECRET` | 분기 | 플랫폼 관리자 | 재배포 필요 |
-| `SUPABASE_SERVICE_ROLE_KEY`, anon 키 | 반기 또는 담당자 이탈 시 | 플랫폼 관리자 | Supabase 대시보드 재발급 → Vercel 갱신 → 캐시 없이 재배포 |
+| `SUPABASE_SECRET_KEY`, publishable 키(예전 `service_role`·`anon` 포함) | 반기 또는 담당자 이탈 시 | 플랫폼 관리자 | Supabase 대시보드 재발급 → Vercel 갱신 → 캐시 없이 재배포 |
 | `SMS_KEK` | 반기 | 플랫폼 관리자 | R-12a 재래핑 스크립트 사용, 실패 시 행사별 자격증명 재등록 |
 | 행사별 문자 API 키 | 행사 종료 시 해제 | 운영사 PL | `disableProgramSms` |
 | 셀프 등록 확인코드 | 사용 직후 자동 소진, 재오픈 시 24시간 내 회수 | 플랫폼 관리자 | 안내서에 싣지 않는다 |
