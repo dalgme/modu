@@ -1,6 +1,10 @@
 import { type NextFetchEvent, type NextRequest } from 'next/server';
 
+import { installRuntimeLog } from '@/lib/ops/runtime-log';
 import { updateSession } from '@/lib/supabase/middleware';
+
+// 미들웨어가 남기는 로그도 자체 DB(runtime_logs)에 보관한다
+installRuntimeLog('middleware');
 
 /**
  * (P35-B) 경량 해킹 시도 감지 — Edge 런타임이라 DB 를 직접 만지지 않고 내부 라우트 POST /api/ops/security-event 로 넘긴다(비대기, waitUntil).

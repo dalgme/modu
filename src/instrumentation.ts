@@ -7,5 +7,8 @@ export async function register(): Promise<void> {
   if (process.env.NEXT_RUNTIME === 'nodejs') {
     const { installDenyListener } = await import('./lib/ops/security-events');
     installDenyListener();
+    // 서버 로그 자체 보관(0107 runtime_logs) — 미들웨어 로그는 middleware.ts 에서 켠다
+    const { installRuntimeLog } = await import('./lib/ops/runtime-log');
+    installRuntimeLog('function');
   }
 }
